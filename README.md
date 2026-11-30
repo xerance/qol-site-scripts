@@ -70,6 +70,16 @@ around the player and the Escape key no longer close it (Escape still leaves ful
 A single click still plays/pauses. On desktop, double-clicking the left/right side no longer
 seeks ±10s; double-tap seeking on touch screens is unchanged.
 
+### MTeamCovers — `mteam-covers.user.js`
+For **M-Team** (`kp.m-team.cc`). Replaces the 52×70 px row thumbnail with **large cover
+art** — either a wide row that keeps every column the site shows, or a card grid. The site
+draws a placeholder for most rows, but its own list API carries a cover for nearly all of
+them, so the script reads the response the page already asked for and paints from that: no
+extra requests, and art on torrents that looked like they had none. Also prints the DMM
+actress/maker/series and tags M-Team has but doesn't show, and unclamps the one-line title
+so long (or translated) names are readable without hovering.
+→ details in [README-mteam.md](README-mteam.md)
+
 ### SubtitleCatLangFilter — `subtitlecat-lang-filter.user.js`
 For **subtitlecat.com** subtitle pages. Adds a **floating "🌐 Languages" button in the
 bottom-right corner** that opens a filter panel: tick the languages you want and the ~150-row
@@ -93,6 +103,7 @@ shows how many of the languages are still on screen.
 | CumstVideoViewer | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-video-viewer.user.js) |
 | PawchiveVisited | pawchive.pw | 1.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-visited.user.js) |
 | PawchiveNoPopunders | pawchive.pw | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-no-popunders.user.js) |
+| MTeamCovers | kp.m-team.cc | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/mteam-covers.user.js) |
 | SubtitleCatLangFilter | subtitlecat.com | 1.2.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/subtitlecat-lang-filter.user.js) |
 
 They're independent — install any subset. Installing from these links registers each
