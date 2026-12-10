@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.3.0
+// @version      4.4.0
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -23,12 +23,8 @@
     │  Settings — colours here, behaviour in the settings window (the 👁       │
     │  button, bottom right).                                                  │
     ╚───────────────────────────────────────────────────────────────────────*/
-    // Violet, not blue. Koakuma's own accent is rgb(47, 116, 208) — its links,
-    // its followed-tag chips and the read-progress bar on a cover are all that
-    // blue, so a blue mark of ours has to be picked out from the site's own
-    // signals. Nothing on the site is violet, so nothing else can be mistaken
-    // for "you have been here".
-    const VISIT_BG    = 'rgba(179, 108, 255, 0.92)'; // "you opened this" pill and ring
+    const HIGHLIGHT   = 'rgba(2, 129, 255, 0.22)';   // wash over a visited cover
+    const VISIT_BG    = 'rgba(2, 129, 255, 0.88)';   // "you opened this" pill
     const DONE_FILTER = 'grayscale(1) brightness(0.45)'; // a finished cover
     const DONE_FADE   = '0.45';                      // and the text under it
     const BADGE_FG    = '#ffffff';                   // text color of the pills
@@ -55,7 +51,7 @@
     │    thing, so this is only about how loud it is.                           │
     ╚───────────────────────────────────────────────────────────────────────*/
     const DEFAULT_CFG = { v: 2, splitBadges: true, trackUpdates: true,
-                          ringVisited: true, fadeFinished: true };
+                          tintVisited: true, fadeFinished: true, doneStamp: true };
 
     function normalizeCfg(raw) {
         const out = Object.assign({}, DEFAULT_CFG,
@@ -75,10 +71,20 @@
         }
         delete out.tint;
         delete out.tintFinished;
-        out.v = 3;
+        // Same again for the visited mark, a ring in v3 and a wash either side
+        // of it.
+        const wasVisited = raw && typeof raw === 'object'
+            ? (raw.tintVisited !== undefined ? raw.tintVisited : raw.ringVisited)
+            : undefined;
+        if (typeof wasVisited === 'boolean' && (!raw || raw.tintVisited === undefined)) {
+            out.tintVisited = wasVisited;
+        }
+        delete out.ringVisited;
+        out.v = 4;
         out.splitBadges   = out.splitBadges   !== false;
         out.trackUpdates  = out.trackUpdates  !== false;
-        out.ringVisited   = out.ringVisited   !== false;
+        out.tintVisited   = out.tintVisited   !== false;
+        out.doneStamp     = out.doneStamp     !== false;
         out.fadeFinished  = out.fadeFinished  !== false;
         return out;
     }
@@ -89,7 +95,8 @@
 
     function applyCfg() {
         const root = document.documentElement;
-        root.classList.toggle('niya-no-ring', !cfg.ringVisited);
+        root.classList.toggle('niya-no-tint', !cfg.tintVisited);
+        root.classList.toggle('niya-no-stamp', !cfg.doneStamp);
         root.classList.toggle('niya-no-fade', !cfg.fadeFinished);
     }
 
@@ -394,6 +401,23 @@
         const done = prog && entry.page >= entry.pages && !updated;
         if (card.classList.contains('niya-done') !== done) card.classList.toggle('niya-done', done);
 
+        let stamp = layer.querySelector(':scope > .niya-stamp');
+        if (isStamped(entry, updated)) {
+            if (!stamp) {
+                stamp = document.createElement('div');
+                stamp.className = 'niya-stamp';
+                stamp.innerHTML = TICK_SVG + '<span class="niya-stamp-n"></span>';
+                layer.appendChild(stamp);
+            }
+            const count = entry.pages + (entry.pages === 1 ? ' page' : ' pages');
+            const n = stamp.querySelector('.niya-stamp-n');
+            if (n && n.textContent !== count) n.textContent = count;
+            const tip = readPill(entry).tip;
+            if (stamp.title !== tip) stamp.title = tip;
+        } else if (stamp) {
+            stamp.remove();
+        }
+
         let box = layer.querySelector(':scope > .niya-badges');
         if (!box) {
             box = document.createElement('div');
@@ -434,7 +458,8 @@
         const done = entry.pages != null && entry.page != null && entry.page >= entry.pages;
         if (done) {
             return { kind: 'read', label: '✓ ' + entry.pages,
-                     tip: 'Read all ' + entry.pages + ' pages' + when };
+                     tip: 'Read all ' + entry.pages +
+                          (entry.pages === 1 ? ' page' : ' pages') + when };
         }
         if (entry.page != null && entry.pages != null) {
             return { kind: 'read', label: '\u{1F4D6} ' + entry.page + '/' + entry.pages,
@@ -454,11 +479,28 @@
         tip: 'Updated since you looked — last seen ' + fullTime(entry.t),
     });
 
+    // Finished, and the big tick in the middle of the cover is saying so. The
+    // corner pill would only repeat it, so it stands down.
+    function isStamped(entry, updated) {
+        return cfg.doneStamp && !updated && entry.page != null && entry.pages != null
+            && entry.page >= entry.pages;
+    }
+
+    // A disc rather than a bare glyph: on a greyed cover a filled shape reads
+    // from across the page, where a thin tick would not.
+    const TICK_SVG =
+        '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+        '<circle cx="12" cy="12" r="11" fill="' + READ_BG + '"/>' +
+        '<path d="M6.8 12.4l3.6 3.6L17.2 9" fill="none" stroke="#fff" stroke-width="2.6" ' +
+        'stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
     function pillsFor(entry, updated) {
         const hasProgress = entry.page != null && entry.pages != null;
+        const stamped = isStamped(entry, updated);
 
         if (!cfg.splitBadges) {
             if (updated) return [newPill(entry)];
+            if (stamped) return [];
             if (entry.site && hasProgress) return [readPill(entry)];
             return [{ kind: 'seen', label: '\u{1F441} ' + relTime(entry.t),
                       tip: 'Last viewed ' + fullTime(entry.t) }];
@@ -469,10 +511,9 @@
         // news, and its tooltip carries the time the visit pill would show.
         if (updated) out.push(newPill(entry));
         else if (entry.local) out.push(seenPill(entry));
-        if (entry.site) out.push(readPill(entry));
+        if (entry.site && !stamped) out.push(readPill(entry));
         return out;
     }
-
     function clear(card) {
         if (card.classList.contains('niya-visited')) card.classList.remove('niya-visited');
         if (card.classList.contains('niya-updated')) card.classList.remove('niya-updated');
@@ -480,6 +521,8 @@
         if (card.classList.contains('niya-done')) card.classList.remove('niya-done');
         const box = card.querySelector('.niya-badges');
         if (box) box.remove();
+        const stamp = card.querySelector('.niya-stamp');
+        if (stamp) stamp.remove();
     }
 
     // One view of a gallery from both sources, with each source's own time kept
@@ -610,9 +653,11 @@
             'Off: one badge, with the site’s page count winning when it has one.'],
         trackUpdates: ['Flag a gallery that changed since you looked',
             'Compares the date on the card against the one it had when you opened it.'],
-        ringVisited: ['Ring a gallery you have opened',
-            'A violet outline on the cover, until you have read the whole ' +
-            'thing. Violet because every blue thing on a card is the site\u2019s own.'],
+        tintVisited: ['Tint the cover of a gallery you have opened',
+            'A blue wash, until you have read the whole thing.'],
+        doneStamp: ['Stamp a finished gallery with a tick',
+            'A large tick in the middle of the cover, which the corner pill ' +
+            'then stands down for. It steps aside while you hover.'],
         fadeFinished: ['Grey out a gallery you have finished',
             'Colour drained from the cover and the text under it, so what you ' +
             'are done with drops out of the way. Hover to see it properly. One ' +
@@ -741,16 +786,16 @@
             inset: 0;
             pointer-events: none;
         }
-        /* Opened, and still worth going back to: a ring, which draws the eye
-           instead of dulling the cover. Part way through counts as this. */
-        article.niya-visited:not(.niya-done):not(.niya-updated) figure::after {
-            box-shadow: inset 0 0 0 2px ${VISIT_BG};
+        /* Opened, and still worth going back to: the blue wash. Part way
+           through counts as this. */
+        html:not(.niya-no-tint) article.niya-visited:not(.niya-done):not(.niya-updated) figure::after {
+            background: ${HIGHLIGHT};
         }
         /* Finished: the colour goes. In a grid of cover art colour is the
            loudest channel there is, so draining it from what you are done with
-           does more than any outline could do to what you are not — and it is
-           the whole card, because a greyed cover over a bright title still
-           reads as half untouched. Hover brings it back. */
+           does more than any mark could do to what you are not — and it is the
+           whole card, because a greyed cover over a bright title still reads as
+           half untouched. Hover brings it back. */
         html:not(.niya-no-fade) article.niya-done:not(.niya-updated) > figure img {
             filter: ${DONE_FILTER};
             transition: filter 0.15s ease;
@@ -766,17 +811,42 @@
             opacity: 1;
         }
         /* An updated gallery is news, not history — however much of it you had
-           read, it is ringed rather than washed out. */
+           read, it is ringed rather than faded. */
         article.niya-visited.niya-updated figure::after {
             background: none;
             box-shadow: inset 0 0 0 2px ${UPDATE_BG};
         }
-        /* Both marks are optional; the ring on an updated card is not, because
-           that one is news rather than history. */
-        html.niya-no-ring article.niya-visited:not(.niya-done):not(.niya-updated) figure::after {
-            box-shadow: none;
-        }
 
+        /* The finished stamp: one mark big enough to read across a whole grid
+           at a glance, rather than a pill you have to go looking for. It is an
+           SVG so it scales with the cover instead of being one fixed size for
+           a thumbnail and a full-width card alike, and it steps aside on hover
+           so it is never in the way of the art underneath. */
+        .niya-stamp {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            pointer-events: none;
+            transition: opacity 0.15s ease;
+        }
+        .niya-stamp svg {
+            width: 34%;
+            min-width: 30px;
+            max-width: 76px;
+            height: auto;
+            filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
+        }
+        .niya-stamp-n {
+            font: 700 11px/1 system-ui, sans-serif;
+            color: #fff;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+        }
+        article:hover .niya-stamp { opacity: 0; }
         .niya-layer {
             position: absolute;
             inset: 0;
