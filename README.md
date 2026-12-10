@@ -18,10 +18,11 @@ has been updated since you looked. One history across both addresses.
 → details in [README-niya.md](README-niya.md)
 
 ### NiyaTags — `niya-tags.user.js`
-Companion to NiyaVisited: your own "My Tags" system. Organize tags into any number of
-**highlight** and **warn** groups (each with a colour), and matching galleries get coloured
-chips + a ring. Includes on-page tagging, a searchable picker backed by the site's tag API,
-and visible-first loading. Tagging galleries you have not opened needs a free Koakuma API key (Settings › API keys); without one it works from the galleries you have opened.
+Companion to NiyaVisited: colour-codes the tags you **follow** on Koakuma. The site owns
+which tags you follow; this sorts them into any number of **highlight** and **warn** groups
+(each with a colour) and gives matching galleries coloured chips + a ring. Follow, file or
+unfollow a tag straight from a gallery page, and optionally let the chips replace the tag
+text the site prints under each card. **No API key needed.**
 → details in [README-niya.md](README-niya.md)
 
 ### F95Visited — `f95-visited.user.js`
@@ -96,7 +97,7 @@ shows how many of the languages are still on screen.
 | Script | Site | Version | |
 | --- | --- | --- | --- |
 | NiyaVisited | koakuma.moe / koakuma.si | 3.0.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js) |
-| NiyaTags | koakuma.moe / koakuma.si | 3.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
+| NiyaTags | koakuma.moe / koakuma.si | 4.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
 | F95Visited | f95zone.to | 1.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/f95-visited.user.js) |
 | CumstVisited | cum.st | 1.3.4 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-visited.user.js) |
 | CumstNoPopunders | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-no-popunders.user.js) |

@@ -98,106 +98,129 @@ The history lives in your userscript manager, not in the page, so clear it there
 
 # NiyaTags (companion script)
 
-**Current version: 3.1.0**
+**Current version: 4.0.0**
 
-`niya-tags.user.js` is a **separate** userscript in this folder — your own "My Tags"
-system (like E-Hentai's), independent of NiyaVisited so you can install and toggle it on
-its own. It marks galleries whose tags match your lists with coloured chips and a ring.
+`niya-tags.user.js` is a **separate** userscript in this folder, independent of NiyaVisited
+so you can install and toggle it on its own. It colour-codes the tags you follow on
+Koakuma.
+
+> **v4 is a different design from v3.** v3 kept its own list of which tags matter, next to
+> the site's own follow list — two lists to maintain, and an API key just so cards could
+> show tags the server was already willing to render. v4 splits the job: **the site owns
+> which tags you follow, this script owns what they mean.** The API key, the request
+> queue and the tag cache are gone with it. See *Upgrading from v3* below.
 
 ## What it does
 
-- You organize tags into **groups**. There are two kinds — **Highlight** groups (things to
-  spot) and **Warn** groups (things to flag or avoid) — and you can make as many of each as
-  you like, each with its own name and colour.
-- On listings, each card is checked against every group. Matching tags appear as chips
-  along the bottom of the cover **in that group's colour**, plus a ring around the card.
-  **Precedence** (which group colours the ring when a card matches several): warn groups
+- Which tags matter is your **Koakuma follow list** (Library › Followed tags). Set
+  **Settings › Display › Gallery cards › Tags** to *Followed only* — the default — and the
+  server prints every followed tag a gallery has, on every card, for free.
+- This script sorts those followed tags into **groups**, each with a name and a colour.
+  A group is either a **highlight** group (things to spot) or a **warn** group (things to
+  flag). A followed tag in no group is **unsorted** and chips in grey.
+- On listings, matching tags appear as chips along the bottom of the cover **in their
+  group's colour**, plus a ring around the card. **Precedence** for the ring: warn groups
   beat highlight groups, and within a kind the group higher in the list wins.
-- On a gallery's own page, every tag gets a small **＋** button for filing it into a group,
-  and tags already in one are tinted with that group's colour.
+- On a gallery's own page every tag gets a small button — **＋** to follow it, **●** for
+  followed-but-unsorted, **✓** for one in a group — and tags in a group take that group's
+  colour. The site's own chip is restyled where it stands, so its gallery count and its
+  five voting controls keep working.
 
-## Where the tags come from
+## No API key
 
-This is the part that changed most in the move to Koakuma. Three sources, cheapest first:
+Following and unfollowing go through
+`POST`/`DELETE /api/v1/me/relationships/followed-tags`, which accepts either a bearer key
+**or** the site's session cookie plus the CSRF token from `<meta name="csrf-token">` — the
+same pair the site's own Follow button uses. The script uses the latter, so there is
+nothing to create, paste or store. Reading needs no key either: the tags are already in
+the page.
 
-1. **A gallery's own page** lists every tag in the DOM. Free and complete — opening a
-   gallery caches its tags as a side effect.
-2. **Listing cards** carry a few tags, governed by **Settings › Display › Gallery cards ›
-   Tags**. *Followed only* (the default) shows just the tags you follow on the site; *Up
-   to 4* and *Up to 8* show more. The script colours with whatever is there, but never
-   caches it as the full answer — it's capped, and ordered by what you follow.
-3. **The official API** (`/api/v1/galleries/{id}?include=tags`) is the only way to fill in
-   galleries you haven't opened.
-
-> **The API needs a key, and it is capped.** In the API docs' own words, a gallery's tags "follow your
-> Gallery cards setting, as in the list of galleries: **none without an API key**". Make
-> one under **Settings › API keys** (Koakuma asks for a verified account) with the
-> `read` scope, and paste it into the script's settings window. Be aware the API returns
-> the **same capped set** your Gallery cards setting allows — with *Followed only* it hands
-> back just your followed tags, so a key is not a way around the cap. Only a gallery's own
-> page has everything. Without a key the script still works — it just only knows about galleries you have actually opened, and it makes
-> **no** API requests at all rather than firing off a pointless one per card.
-
-The old rate-limit gymnastics are gone with the old API: a key buys **240 requests a
-minute** rather than the five-per-window ceiling `api.schale.network` imposed, so there's
-no priority scheduler any more — just a small queue, three at a time, doing whatever is on
-screen first.
+The one thing with no API behind it is *listing* your followed tags, so the script reads
+`/library/tags` itself, a few times a day and whenever you press **Re-read follow list**.
+That list is only used to populate the settings window — cards are painted from what the
+server already printed — so a stale or unreadable copy costs nothing on screen.
 
 ## Using it
 
 - On **listing pages**, a floating **🏷 button** sits bottom-right.
 - On a **gallery page**, the button appears inline next to **Favorite**.
 
+### The per-tag menu
+
+Clicking a tag's button (on a gallery page, or a chip in the settings window) opens a menu:
+
+- **Pick a group** — files the tag there, and follows it first if it isn't followed yet.
+  That is the one-click path: follow and colour in a single action. Picking the group it's
+  already in takes it out again.
+- **Follow, leave unsorted** / **Move to unsorted** — followed, grey, no group.
+- **Unfollow on the site** — removes it from your follow list everywhere, and forgets its
+  group.
+- **Block on the site…** — this is *Koakuma's own block*, not a NiyaTags group: it hides
+  galleries carrying the tag from you. It asks first, and you undo it in Koakuma's
+  settings, not here.
+
 ### Settings window
 
-- **Load on-screen galleries first** (default on): visible cards are looked up before
-  off-screen ones, re-prioritised as you scroll.
+- **Replace the site's tag text on cards with chips** (default on): hides the tag row the
+  site prints under a card and shows the same tags as coloured chips on the cover instead,
+  so they aren't listed twice. Turn it off and the site's row stays, with chips only for
+  tags you've put in a group.
 - **Show namespace initial on chips** (default off): chips read `f:tanned` rather than
   `tanned`. `f`=female, `m`=male, `a`=artist, `l`=language, `p`=parody, `u`=uploader,
   `o`=other, `t`=tag, `mix`=mixed, `mag`=magazine, `char`=character, `circ`=circle,
   `cat`=category, `cos`=cosplayer.
-- **API key:** paste it and hit **Test** — it reports back what the API actually did
-  (works / rejected / no tags), rather than failing silently.
-- **Groups:** two sections, *Highlight* and *Warn*. **+ Add group** makes as many as you
-  want; each has a colour swatch, an editable name, a delete, and its tag chips (click a
-  chip to remove that tag).
-- **Adding tags:** type two or more characters and the picker queries the site's own tag
-  completion (`/api/v1/tags?filter[prefix]=`), which needs no key. Results show the
-  namespace and how many galleries carry the tag. Pick the destination group in the
-  dropdown and press **＋**.
-- **Matching rule:** an entry with a namespace (`female:lolicon`) matches that exact tag;
-  a bare entry (`lolicon`) matches that name in *any* namespace.
-
-The weekly "vocabulary" cache v2 kept is gone — the live completion endpoint replaced it.
+- **Follow a tag:** type two or more characters and the picker queries the site's own tag
+  completion (`/api/v1/tags?filter[prefix]=`). Results show the namespace, how many
+  galleries carry the tag, and whether you already follow it. Choose a destination group
+  and press **＋** to follow and file in one go.
+- **The board:** an **Unsorted** row first, then one row per group. Each group row has a
+  colour swatch, an editable name, a **highlight / warn** toggle, a delete, and its tags
+  as chips — click a chip to move it. Deleting a group leaves its tags followed; they
+  just become unsorted.
+- A tag you've filed but have since unfollowed on the site shows **struck through**, with
+  a note saying it won't appear on cards.
 
 ## Storage / clearing
 
 Stored in your userscript manager, like NiyaVisited:
 
-- `niya-tags-config` — your groups (`{id, kind, name, color, tags[]}`), the two display
-  options, and your API key.
-- `niya-tags-cache` — cached gallery→tags, keyed by bare gallery id, re-checked monthly.
-  Each entry records whether it came from a gallery page (complete) or the API (capped),
-  and a page entry is never overwritten by an API one. Wipe it with **Clear tag cache**.
+- `niya-tags-config` — your groups (`{id, kind, name, color}`), which tag id is in which
+  group, the tag names it has learned, and the two display options.
+- `niya-tags-followed` — a copy of your follow list with the time it was read, so the
+  settings window has something to show before the next refresh.
+- `niya-tags-v3-backup` — your v3 settings exactly as they were, written once when v4
+  first runs, in case you want to undo the upgrade by hand.
 
-**Reset everything…** in the settings footer deletes the lot: groups, cached tags, your
-API key, and anything v2 left behind (its `ny:`/`hd:` cache entries and the
-`niya-tags-vocab` key v3 never uses). It asks first, and it does not touch NiyaVisited.
+**Reset groups and colours…** in the settings footer deletes the groups, the group
+assignments, the learned names and anything v2 or v3 left behind. It asks first. It
+**does not unfollow anything** — your followed tags stay followed and keep showing on
+cards, just without colours; unfollow from Library › Followed tags, or one at a time from
+a gallery page. It does not touch NiyaVisited either.
 
-> **Upgrading from v2?** Your groups carry over — they're just tag names. v2 labelled a
-> highlight group `hi` where v3 writes `highlight`; v3 reads both, so an old group shows
-> up in the settings window and can be renamed or deleted like any other. The tag *cache*
-> does not: it was keyed `ny:`/`hd:` against the old sites' gallery ids, which were
-> re-minted in the move. Clear it, or let the entries age out.
+> **Upgrading from v3?** Your groups, names and colours carry over. The tags in them do
+> not carry over automatically, because v4 colours what you *follow* and v3's tags were
+> only ever local. So on first run the 🏷 button gets a red dot, and the settings window
+> offers to follow them: it lists exactly which tags and which group each will land in,
+> and **nothing is followed until you press the button**. Press *Skip* and the groups stay,
+> empty, until you follow those tags yourself.
+>
+> One rule changed with it: a group holds **tag ids** now, so v3's bare entries
+> (`lolicon` matching the name in any namespace) are gone. Following is per tag id
+> anyway, so the migration resolves each v3 entry to one real tag — and tells you if a
+> label no longer matches anything.
 
 ## Notes / limits
 
-- The chip strip sits along the **bottom** of the cover; NiyaVisited's badge is **top-right**
-  and the language flag is top-left, so the three don't collide. Reposition via the
-  `.niyat-chips` rule.
-- Without an API key, a listing only lights up for galleries you've opened before (or for
-  whatever few tags the site puts on cards, if you turn that on).
-- If the site changes its HTML, the hook to check first is `a[href^="/tags/"][title]`,
-  where the title is `namespace:name`. Note that gallery pages wrap each tag in a
-  `[data-tag]` element (it carries the vote buttons) and **listing cards do not** — so
-  anything that keys off `[data-tag]` sees tags on gallery pages only.
+- **You can only colour tags you follow.** That is the trade for having one list instead
+  of two. A warn group therefore means following the thing you want flagged, which is the
+  same intent — you want it surfaced. If you'd rather not see it at all, that's the site's
+  **block**, in the per-tag menu.
+- Set **Gallery cards › Tags** to *None* and there is nothing on a card to colour. The
+  settings window says so if it sees a listing whose cards carry no tags at all.
+- The chip strip sits along the **bottom** of the cover; NiyaVisited's badge is
+  **top-right** and the language flag is top-left, so the three don't collide. Reposition
+  via the `.niyat-chips` rule.
+- If the site changes its HTML, the hooks to check first are `a[href^="/tags/{id}"]` with
+  `title="namespace:name"` (both on cards and on gallery pages), the `[data-tag]` wrapper
+  that carries the vote buttons on **gallery pages only**, and the `h1` on `/library/tags`
+  that the follow-list reader uses to tell a real page from a redirect to sign-in.
