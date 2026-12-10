@@ -1,6 +1,6 @@
 # NiyaVisited
 
-**Current version: 4.1.0**
+**Current version: 4.1.1**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
@@ -32,12 +32,20 @@ local history, and the script does not treat it as one:
   *reader*. Opening a gallery's page — reading the tags, deciding against it — leaves no
   trace. On the account this was built against the site's history held **1 gallery**
   against **136 favourites**, so almost everything you have seen is invisible to it.
-- **The site never shows it on a listing.** The read-progress bar renders on
-  `/library/history` only. A gallery you read front to back is completely unmarked when
-  you meet it again on `/browse`, and there is no "hide read" filter.
+- **The site barely shows it on a listing.** It does draw your place on the cover — a
+  hairline bar along the bottom with a screen-reader label beside it — but there is no
+  number to read, no date, and no "hide read" filter. The bar is three-quarters of a
+  pixel tall and the same colour as half the site's furniture.
 
 So both are shown. What the site adds is the two things a local store cannot know: a
 gallery you read **on another device**, and **how far you got**.
+
+**Page numbers come off the card, not the cache.** That hairline bar carries a
+`<span class="sr-only">Read 5 of 67 pages</span>`, which is on the page the moment you
+close the reader — so the `📖 5/67` pill is never stale, whatever the cached history
+says. The cache is kept for the one thing the card never mentions: *when* you read it.
+A gallery the card says you have read but the cache has not caught up with triggers one
+forced re-read, so the tooltip gets its date too.
 
 `GET /api/v1/me/history` hands that over on nothing but your session cookie — no API key,
 no CSRF token, 30 entries a page, newest first. The script reads it on load, at most once
@@ -175,8 +183,9 @@ account, under **Library → History**, which has its own *Clear* button.
 - Visits recorded by mistake before 4.1 (see the mouse side buttons, above) can't be told
   apart from real ones afterwards. **Forget local visits…** is the blunt fix; the site's
   half of the history is unaffected by it.
-- If the site changes its HTML, the hook to check first is `article[data-gallery-card]`
-  (the site's own attribute) and the `<figure>` overlay the badges are placed in. For the
+- If the site changes its HTML, the hooks to check first are `article[data-gallery-card]`
+  (the site's own attribute), the `<figure>` overlay the badges are placed in, and the
+  `Read 5 of 67 pages` label inside the figure that the `📖` pill is read from. For the
   read history it is `/api/v1/me/history`, whose entries carry `viewed_at`, `page` and
   `pages` with the gallery id under `relationships.gallery`.
 ---

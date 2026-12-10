@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.1.0
+// @version      4.1.1
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -276,11 +276,39 @@
         return v ? v.trim() : null;
     }
 
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  Progress, straight off the card                                         │
+    │                                                                          │
+    │  The site draws your place in a gallery onto the cover itself: a hairline │
+    │  bar along the bottom, with a screen-reader label beside it —             │
+    │                                                                          │
+    │    <div class="absolute bottom-0 left-0 h-0.75 bg-accent w-[7%]">        │
+    │        <span class="sr-only">Read 5 of 67 pages</span>                   │
+    │    </div>                                                                │
+    │                                                                          │
+    │  which is the freshest source there is: it is on the page the moment you  │
+    │  close the reader, while the cached history below can be hours behind.    │
+    │  So the card wins on page numbers, and the cache is there for the one     │
+    │  thing the card never says — WHEN you read it.                            │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    const CARD_PROGRESS = /^Read\s+(\d+)\s+of\s+(\d+)\s+pages?$/i;
+
+    function cardProgress(card) {
+        for (const sr of card.querySelectorAll('figure .sr-only')) {
+            const m = CARD_PROGRESS.exec((sr.textContent || '').replace(/\s+/g, ' ').trim());
+            if (m) return { p: +m[1], n: +m[2] };
+        }
+        return null;
+    }
+
     function isUpdated(id, card, entry) {
         if (!cfg.trackUpdates) return false;
         const stamp = cardStamp(card);
         if (!stamp) return false;
         if (entry.u) return stamp !== entry.u;
+        // All we know is that the card says you have read some of it, with no
+        // date from either side. Nothing to compare, so nothing is "new".
+        if (!entry.t) return false;
 
         // Known only from the site's history: there is no remembered stamp to
         // compare, so the clock is all there is. No stamp is adopted either —
@@ -370,21 +398,22 @@
     │  wins when there is one, because "14/71" says more than "3d".             │
     ╚───────────────────────────────────────────────────────────────────────*/
     function readPill(entry) {
+        // The card gives numbers without a date, so say "Read all 67 pages"
+        // rather than inventing a time for it.
+        const when = entry.tSite ? ' — ' + fullTime(entry.tSite) : '';
         const done = entry.pages != null && entry.page != null && entry.page >= entry.pages;
         if (done) {
             return { kind: 'read', label: '✓ ' + entry.pages,
-                     tip: 'Read all ' + entry.pages + ' pages — ' + fullTime(entry.tSite) };
+                     tip: 'Read all ' + entry.pages + ' pages' + when };
         }
         if (entry.page != null && entry.pages != null) {
             return { kind: 'read', label: '\u{1F4D6} ' + entry.page + '/' + entry.pages,
-                     tip: 'Read to page ' + entry.page + ' of ' + entry.pages +
-                          ' — ' + fullTime(entry.tSite) };
+                     tip: 'Read to page ' + entry.page + ' of ' + entry.pages + when };
         }
-        // In the site's history with no place recorded in it.
+        // In the site's history, with no place recorded in it.
         return { kind: 'read', label: '\u{1F4D6} ' + relTime(entry.tSite),
-                 tip: 'Read on the site — ' + fullTime(entry.tSite) };
+                 tip: 'Read on the site' + when };
     }
-
     const seenPill = entry => ({
         kind: 'seen', label: '\u{1F441} ' + relTime(entry.tLocal),
         tip: 'You opened this — ' + fullTime(entry.tLocal),
@@ -424,26 +453,30 @@
 
     // One view of a gallery from both sources, with each source's own time kept
     // as well as the newer of the two, so a split pill can date itself honestly.
-    function mergedEntry(id) {
+    function mergedEntry(id, onCard) {
         const local = entryOf(store[id]);
         const site = readOf(id);
-        if (!local && !site) return null;
+        if (!local && !site && !onCard) return null;
         const tLocal = (local && local.t) || 0;
         const tSite = (site && site.v) || 0;
         return {
             t: Math.max(tLocal, tSite),
             tLocal: tLocal || null,
+            // Null when the card is all we have: the numbers are current, the
+            // date is not ours to guess.
             tSite: tSite || null,
             u: local ? local.u : null,
             local: !!local,
-            site: !!site,
-            page: site ? site.p : null,
-            pages: site ? site.n : null,
+            site: !!site || !!onCard,
+            page: onCard ? onCard.p : (site ? site.p : null),
+            pages: onCard ? onCard.n : (site ? site.n : null),
         };
     }
+    let chasedDates = false;
 
     function paint() {
         if (isReader()) return;
+        let undated = false;
         // One card at a time, not one link at a time: every card holds two /g/
         // links (cover and title), and the home page repeats a gallery across
         // several carousels.
@@ -451,10 +484,18 @@
             const link = card.querySelector('a[href*="/g/"]');
             const id = idFromHref(link && link.getAttribute('href'));
             if (!id) { clear(card); continue; }
-            const entry = mergedEntry(id);
+            const onCard = cardProgress(card);
+            const entry = mergedEntry(id, onCard);
             if (!entry) { clear(card); continue; }
+            if (onCard && !entry.tSite) undated = true;
             mark(card, entry, isUpdated(id, card, entry));
         }
+
+        // Something on this page has been read since the history was last
+        // cached. The pills are already right — the card said so — but the
+        // date behind them is missing, so fetch it once and let the repaint
+        // that follows fill the tooltips in.
+        if (undated && !chasedDates) { chasedDates = true; refreshRead(true); }
     }
 
     /*───────────────────────────────────────────────────────────────────────╗
