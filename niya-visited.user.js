@@ -1,14 +1,15 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.0.0
-// @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Folds in Koakuma's own read history and page progress, which the site itself only shows on its History page. One shared history across both addresses.
+// @version      4.1.0
+// @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
 // @match        *://koakuma.si/*
 // @run-at       document-end
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_deleteValue
 // @grant        GM_addValueChangeListener
 // @license      MIT
 // @downloadURL https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js
@@ -19,20 +20,63 @@
     'use strict';
 
     /*───────────────────────────────────────────────────────────────────────╗
-    │  Settings — tweak these if you want a different look.                    │
+    │  Settings — colours here, behaviour in the settings window (the 👁       │
+    │  button, bottom right).                                                  │
     ╚───────────────────────────────────────────────────────────────────────*/
     const HIGHLIGHT   = 'rgba(2, 129, 255, 0.22)';   // tint drawn over visited covers
-    const BADGE_BG    = 'rgba(2, 129, 255, 0.88)';   // background of the timestamp pill
-    const BADGE_FG    = '#ffffff';                   // text color of the timestamp pill
-    const TRACK_UPDATES = true;                      // flag a gallery whose stamp moved on
+    const BADGE_BG    = 'rgba(2, 129, 255, 0.88)';   // "you opened this" pill
+    const BADGE_FG    = '#ffffff';                   // text color of the pills
     const UPDATE_BG   = 'rgba(255, 140, 0, 0.95)';   // the "updated" ring and badge
-    const READ_BG     = 'rgba(32, 168, 96, 0.92)';   // badge for progress the site knows
-    const STORAGE_KEY = 'niya-visited';              // key holding the data
+    const READ_BG     = 'rgba(32, 168, 96, 0.92)';   // "the site says you read it"
+    const STORAGE_KEY = 'niya-visited';              // local visits
     const READ_KEY    = 'niya-visited-read';         // cache of the site's read history
+    const CFG_KEY     = 'niya-visited-config';       // the options below
 
     const READ_REFRESH   = 6 * 3600e3; // re-read the site's history a few times a day
     const READ_PAGE_SIZE = 30;         // the API's own maximum
     const READ_MAX_PAGES = 40;         // 1200 entries; a stop, not an expectation
+
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  Options                                                                 │
+    │                                                                          │
+    │  splitBadges — two badges instead of one. "Visited" is this script's own  │
+    │    record of you opening a gallery page; "read" is Koakuma's record of    │
+    │    you reading it, with your place in it. They are different facts and     │
+    │    one can be true without the other, so the default is to show both.     │
+    │  trackUpdates — flag a gallery whose own stamp has moved since you         │
+    │    looked at it.                                                          │
+    │  tint — the blue wash over a visited cover. The badge says the same        │
+    │    thing, so this is only about how loud it is.                           │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    const DEFAULT_CFG = { v: 1, splitBadges: true, trackUpdates: true, tint: true };
+
+    function normalizeCfg(raw) {
+        const out = Object.assign({}, DEFAULT_CFG,
+            (raw && typeof raw === 'object') ? raw : {});
+        // Every option is on unless it was deliberately turned off, so a config
+        // written by an older version simply gains the new ones switched on.
+        out.v = 1;
+        out.splitBadges  = out.splitBadges  !== false;
+        out.trackUpdates = out.trackUpdates !== false;
+        out.tint         = out.tint         !== false;
+        return out;
+    }
+
+    let cfg;
+    try { cfg = normalizeCfg(GM_getValue(CFG_KEY, null)); }
+    catch (e) { cfg = normalizeCfg(null); }
+
+    function applyCfg() {
+        document.documentElement.classList.toggle('niya-no-tint', !cfg.tint);
+    }
+
+    function saveCfg() {
+        try { GM_setValue(CFG_KEY, cfg); } catch (e) {
+            console.warn('NiyaVisited: could not save settings.', e);
+        }
+        applyCfg();
+        paint();
+    }
 
     /*───────────────────────────────────────────────────────────────────────╗
     │  The site                                                                │
@@ -233,7 +277,7 @@
     }
 
     function isUpdated(id, card, entry) {
-        if (!TRACK_UPDATES) return false;
+        if (!cfg.trackUpdates) return false;
         const stamp = cardStamp(card);
         if (!stamp) return false;
         if (entry.u) return stamp !== entry.u;
@@ -288,55 +332,111 @@
 
         const layer = overlayOf(card);
         if (!layer) return;
-        let badge = layer.querySelector(':scope > .niya-badge');
-        if (!badge) {
-            badge = document.createElement('div');
-            badge.className = 'niya-badge';
-            layer.appendChild(badge);
-        }
-        // The site's page count beats a relative time when there is one: "71/71"
-        // says more than "3d", and nothing else on a listing will tell you.
-        const done = entry.pages != null && entry.page != null && entry.page >= entry.pages;
-        let label, tip;
-        if (updated) {
-            label = '⬆ NEW';
-            tip = 'Updated since you looked — last seen ' + fullTime(entry.t);
-        } else if (done) {
-            label = '\u2713 ' + entry.pages;
-            tip = 'Finished all ' + entry.pages + ' pages — ' + fullTime(entry.t);
-        } else if (entry.page != null && entry.pages != null) {
-            label = '\u{1F4D6} ' + entry.page + '/' + entry.pages;
-            tip = 'Read to page ' + entry.page + ' of ' + entry.pages + ' — ' + fullTime(entry.t);
-        } else {
-            label = '\u{1F441} ' + relTime(entry.t);
-            tip = 'Last viewed ' + fullTime(entry.t);
-        }
-        if (badge.textContent !== label) badge.textContent = label;
-        if (badge.title !== tip) badge.title = tip;
-        // A card the site has progress for gets its own class, so the colour can
-        // differ from a plain "you opened this".
+        // A card the site has progress for keeps its own class, as a hook.
         const prog = entry.page != null && entry.pages != null;
         if (card.classList.contains('niya-read') !== prog) card.classList.toggle('niya-read', prog);
+
+        let box = layer.querySelector(':scope > .niya-badges');
+        if (!box) {
+            box = document.createElement('div');
+            box.className = 'niya-badges';
+            layer.appendChild(box);
+        }
+
+        // Reconcile against what is already there, writing only on a real
+        // change, so the observer that calls this cannot feed itself.
+        const want = pillsFor(entry, updated);
+        while (box.children.length > want.length) box.lastElementChild.remove();
+        while (box.children.length < want.length) box.appendChild(document.createElement('div'));
+        want.forEach((pill, i) => {
+            const el = box.children[i];
+            const cls = 'niya-badge niya-badge-' + pill.kind;
+            if (el.className !== cls) el.className = cls;
+            if (el.textContent !== pill.label) el.textContent = pill.label;
+            if (el.title !== pill.tip) el.title = pill.tip;
+        });
+    }
+
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  What the pills say                                                      │
+    │                                                                          │
+    │  Two sources, two facts. "Visited" is ours: you opened the gallery's      │
+    │  page. "Read" is the site's: you went through it in the reader, and how   │
+    │  far you got. Either can be true on its own — a gallery read on your      │
+    │  phone was never opened in this browser, and most of what you browse you  │
+    │  never read — so by default each gets a pill of its own.                  │
+    │                                                                          │
+    │  Merged is the one-pill behaviour of 4.0, where the site's page count     │
+    │  wins when there is one, because "14/71" says more than "3d".             │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    function readPill(entry) {
+        const done = entry.pages != null && entry.page != null && entry.page >= entry.pages;
+        if (done) {
+            return { kind: 'read', label: '✓ ' + entry.pages,
+                     tip: 'Read all ' + entry.pages + ' pages — ' + fullTime(entry.tSite) };
+        }
+        if (entry.page != null && entry.pages != null) {
+            return { kind: 'read', label: '\u{1F4D6} ' + entry.page + '/' + entry.pages,
+                     tip: 'Read to page ' + entry.page + ' of ' + entry.pages +
+                          ' — ' + fullTime(entry.tSite) };
+        }
+        // In the site's history with no place recorded in it.
+        return { kind: 'read', label: '\u{1F4D6} ' + relTime(entry.tSite),
+                 tip: 'Read on the site — ' + fullTime(entry.tSite) };
+    }
+
+    const seenPill = entry => ({
+        kind: 'seen', label: '\u{1F441} ' + relTime(entry.tLocal),
+        tip: 'You opened this — ' + fullTime(entry.tLocal),
+    });
+
+    const newPill = entry => ({
+        kind: 'new', label: '⬆ NEW',
+        tip: 'Updated since you looked — last seen ' + fullTime(entry.t),
+    });
+
+    function pillsFor(entry, updated) {
+        const hasProgress = entry.page != null && entry.pages != null;
+
+        if (!cfg.splitBadges) {
+            if (updated) return [newPill(entry)];
+            if (entry.site && hasProgress) return [readPill(entry)];
+            return [{ kind: 'seen', label: '\u{1F441} ' + relTime(entry.t),
+                      tip: 'Last viewed ' + fullTime(entry.t) }];
+        }
+
+        const out = [];
+        // "Updated" stands in for the visit pill: it is that same fact plus
+        // news, and its tooltip carries the time the visit pill would show.
+        if (updated) out.push(newPill(entry));
+        else if (entry.local) out.push(seenPill(entry));
+        if (entry.site) out.push(readPill(entry));
+        return out;
     }
 
     function clear(card) {
         if (card.classList.contains('niya-visited')) card.classList.remove('niya-visited');
         if (card.classList.contains('niya-updated')) card.classList.remove('niya-updated');
         if (card.classList.contains('niya-read')) card.classList.remove('niya-read');
-        const badge = card.querySelector('.niya-badge');
-        if (badge) badge.remove();
+        const box = card.querySelector('.niya-badges');
+        if (box) box.remove();
     }
 
-    // One view of a gallery from both sources. `t` is the most recent sighting
-    // either of them knows about, so "3d ago" never reads older than the truth.
+    // One view of a gallery from both sources, with each source's own time kept
+    // as well as the newer of the two, so a split pill can date itself honestly.
     function mergedEntry(id) {
         const local = entryOf(store[id]);
         const site = readOf(id);
         if (!local && !site) return null;
+        const tLocal = (local && local.t) || 0;
+        const tSite = (site && site.v) || 0;
         return {
-            t: Math.max(local ? local.t : 0, site ? site.v : 0),
+            t: Math.max(tLocal, tSite),
+            tLocal: tLocal || null,
+            tSite: tSite || null,
             u: local ? local.u : null,
             local: !!local,
+            site: !!site,
             page: site ? site.p : null,
             pages: site ? site.n : null,
         };
@@ -370,9 +470,15 @@
     │  Optimistic click tracking — mark a card the moment it's clicked, so     │
     │  the highlight is already there when you come back. "auxclick" covers     │
     │  middle click / open-in-new-tab, which never fires a plain "click".      │
+    │                                                                          │
+    │  Only the left and middle buttons open anything. The back and forward     │
+    │  buttons on a mouse (button 3 and 4) also fire "auxclick", at whatever    │
+    │  the pointer happens to be over — so going back while the cursor rests    │
+    │  on a card used to record that card as visited. They are navigation, not  │
+    │  a click on the page, and are ignored here along with the right button.   │
     ╚───────────────────────────────────────────────────────────────────────*/
     function markFromEvent(e) {
-        if (e.button === 2) return; // ignore right-click
+        if (e.button !== 0 && e.button !== 1) return;
         const a = e.target.closest && e.target.closest('a[href]');
         if (!a) return;
         // Resolve the href rather than matching its text: a gallery page links
@@ -406,6 +512,144 @@
             read = newValue || { ts: 0, items: {} };
             paint();
         });
+        GM_addValueChangeListener(CFG_KEY, (name, oldValue, newValue, remote) => {
+            if (!remote) return;   // our own write already painted
+            cfg = normalizeCfg(newValue);
+            applyCfg();
+            paint();
+        });
+    }
+
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  Settings window                                                         │
+    │                                                                          │
+    │  Opened from the 👁 button, which sits above NiyaTags' own button rather  │
+    │  than on top of it when both scripts are installed.                      │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    function dropKey(key) {
+        try {
+            if (typeof GM_deleteValue === 'function') GM_deleteValue(key);
+            else GM_setValue(key, undefined);
+        } catch (e) { /* nothing worth saying */ }
+    }
+
+    const OPT_TEXT = {
+        splitBadges: ['Show visited and read as separate badges',
+            'Off: one badge, with the site’s page count winning when it has one.'],
+        trackUpdates: ['Flag a gallery that changed since you looked',
+            'Compares the date on the card against the one it had when you opened it.'],
+        tint: ['Tint the cover of a gallery you have opened',
+            'The badge says the same thing; this is only about how loud it is.'],
+    };
+
+    function openSettings() {
+        if (document.querySelector('.niyav-overlay')) return;
+
+        const overlay = document.createElement('div');
+        overlay.className = 'niyav-overlay';
+        overlay.innerHTML =
+            '<div class="niyav-win" role="dialog" aria-label="NiyaVisited settings">' +
+                '<header class="niyav-head">' +
+                    '<strong>NiyaVisited</strong>' +
+                    '<button type="button" class="niyav-x" aria-label="Close">✕</button>' +
+                '</header>' +
+                '<div class="niyav-status"></div>' +
+                '<div class="niyav-body">' +
+                    '<section class="niyav-sec niyav-opts"></section>' +
+                    '<section class="niyav-sec">' +
+                        '<h4>What a badge means</h4>' +
+                        '<div class="niyav-legend"></div>' +
+                    '</section>' +
+                '</div>' +
+                '<footer class="niyav-foot">' +
+                    '<button type="button" class="niyav-sync">Re-read the site’s history</button>' +
+                    '<button type="button" class="niyav-forget">Forget local visits…</button>' +
+                '</footer>' +
+            '</div>';
+        document.body.appendChild(overlay);
+
+        const $ = sel => overlay.querySelector(sel);
+        const close = () => overlay.remove();
+        $('.niyav-x').addEventListener('click', close);
+        overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+        const setStatus = msg => { $('.niyav-status').textContent = msg || ''; };
+
+        /*── the options ──*/
+        const opts = $('.niyav-opts');
+        for (const [key, [title, hint]] of Object.entries(OPT_TEXT)) {
+            const label = document.createElement('label');
+            label.className = 'niyav-opt';
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.checked = !!cfg[key];
+            box.addEventListener('change', () => { cfg[key] = box.checked; saveCfg(); });
+            label.appendChild(box);
+            label.appendChild(document.createTextNode(' ' + title));
+            opts.appendChild(label);
+            const note = document.createElement('p');
+            note.className = 'niyav-hint';
+            note.textContent = hint;
+            opts.appendChild(note);
+        }
+
+        /*── the legend: the real pills, so the colours are the colours ──*/
+        const legend = $('.niyav-legend');
+        const rows = [
+            ['seen', '\u{1F441} 3d', 'You opened this gallery’s page three days ago.'],
+            ['read', '\u{1F4D6} 14/71', 'Koakuma says you read to page 14 of 71 — on any device.'],
+            ['read', '✓ 71', 'Koakuma says you read all 71 pages.'],
+            ['new', '⬆ NEW', 'The gallery itself has changed since you looked.'],
+        ];
+        for (const [kind, label, text] of rows) {
+            const row = document.createElement('div');
+            row.className = 'niyav-key';
+            const pill = document.createElement('div');
+            pill.className = 'niya-badge niya-badge-' + kind;
+            pill.textContent = label;
+            row.appendChild(pill);
+            row.appendChild(document.createTextNode(text));
+            legend.appendChild(row);
+        }
+        const count = Object.keys(read.items || {}).length;
+        setStatus(count
+            ? 'The site has a reading record for ' + count +
+              (count === 1 ? ' gallery.' : ' galleries.')
+            : 'The site has no reading record yet — it only counts the reader.');
+
+        /*── footer ──*/
+        $('.niyav-sync').addEventListener('click', async () => {
+            setStatus('Reading the site’s history…');
+            const ok = await refreshRead(true);
+            const n = Object.keys(read.items || {}).length;
+            setStatus(ok
+                ? 'Read ' + n + (n === 1 ? ' entry' : ' entries') + ' from the site.'
+                : 'Could not read it — are you signed in on this address?');
+        });
+
+        $('.niyav-forget').addEventListener('click', () => {
+            if (!confirm(
+                'Forget every gallery this script has recorded you opening?\n\n' +
+                'Koakuma’s own history is NOT touched: anything you actually read ' +
+                'stays, and its green badges come back on the next refresh. Only this ' +
+                'script’s local "you opened it" record goes.\n\n' +
+                'Your tag groups are a separate script and are not touched.')) return;
+            dropKey(STORAGE_KEY);
+            store = {};
+            paint();
+            setStatus('Local visits forgotten.');
+        });
+    }
+
+    function mountButton() {
+        if (isReader()) return;   // nothing to set over a page you are reading
+        if (document.querySelector('.niyav-open')) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'niyav-open';
+        btn.textContent = '\u{1F441}';
+        btn.title = 'NiyaVisited settings';
+        btn.addEventListener('click', openSettings);
+        document.body.appendChild(btn);
     }
 
     /*───────────────────────────────────────────────────────────────────────╗
@@ -426,34 +670,77 @@
             background: none;
             box-shadow: inset 0 0 0 2px ${UPDATE_BG};
         }
+        /* The tint is optional; the ring on an updated card is not, because
+           that one is news rather than history. */
+        html.niya-no-tint article.niya-visited:not(.niya-updated) figure::after {
+            background: none;
+        }
         .niya-layer {
             position: absolute;
             inset: 0;
             pointer-events: none;
         }
-        .niya-badge {
+        .niya-badges {
             position: absolute;
             right: 6px;
             top: 6px;           /* the flag sits top-left, the site's read-progress
                                    bar along the bottom, and NiyaTags puts its chip
                                    strip there too — this corner is the free one */
             z-index: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 3px;
+            pointer-events: none;
+        }
+        .niya-badge {
             padding: 3px 6px;
             border-radius: 4px;
             background: ${BADGE_BG};
             color: ${BADGE_FG};
             font: 600 11px/1 system-ui, sans-serif;
             white-space: nowrap;
-            pointer-events: none;
         }
-        /* Progress the site knows about reads as fact, not as a guess. */
-        .niya-read:not(.niya-updated) > figure .niya-badge {
-            background: ${READ_BG};
-        }
-        .niya-updated > figure .niya-badge {
+        /* What the site knows, it knows as fact rather than as our guess. */
+        .niya-badge-read { background: ${READ_BG}; }
+        .niya-badge-new {
             background: ${UPDATE_BG};
             color: #111;
             font-weight: 800;
+        }
+
+        /*── settings ──*/
+        .niyav-open {
+            position: fixed; right: 16px; bottom: 120px; z-index: 99998;
+            width: 40px; height: 40px; border-radius: 50%; cursor: pointer;
+            border: 1px solid #3a3a42; background: #1b1b1f; color: #eee; font-size: 17px;
+        }
+        .niyav-overlay {
+            position: fixed; inset: 0; z-index: 99999;
+            background: rgba(0,0,0,0.55); display: flex;
+            align-items: center; justify-content: center;
+        }
+        .niyav-win {
+            width: min(520px, 94vw); max-height: 88vh; display: flex; flex-direction: column;
+            background: #17171b; color: #e8e8ea; border: 1px solid #3a3a42;
+            border-radius: 10px; font: 400 14px/1.45 system-ui, sans-serif;
+        }
+        .niyav-head, .niyav-foot {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 10px 14px; border-bottom: 1px solid #2a2a31;
+        }
+        .niyav-foot { border-bottom: 0; border-top: 1px solid #2a2a31; }
+        .niyav-x { background: none; border: 0; color: inherit; cursor: pointer; font-size: 15px; }
+        .niyav-status { padding: 0 14px; color: #ffcc77; font-size: 12px; min-height: 16px; }
+        .niyav-body { overflow: auto; padding: 10px 14px; display: flex;
+                      flex-direction: column; gap: 16px; }
+        .niyav-sec h4 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; color: #9a9aa5; }
+        .niyav-opt { display: block; margin: 5px 0; }
+        .niyav-hint { margin: 2px 0 0 22px; font-size: 12px; color: #9a9aa5; }
+        .niyav-key { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 13px; }
+        .niyav-foot button {
+            background: none; border: 1px solid #3a3a42; color: inherit;
+            border-radius: 5px; padding: 4px 8px; cursor: pointer;
         }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -465,15 +752,17 @@
     │  the site swaps in place (the home page's tab bar and carousels), and     │
     │  the timer only to keep "3h" from going stale on a page left open.        │
     ╚───────────────────────────────────────────────────────────────────────*/
+    applyCfg();
     recordVisit();
     paint();
+    mountButton();
     refreshRead(false);
 
     let pending = null;
     const main = document.querySelector('main') || document.body;
     new MutationObserver(() => {
         if (pending) return;
-        pending = setTimeout(() => { pending = null; paint(); }, 200);
+        pending = setTimeout(() => { pending = null; paint(); mountButton(); }, 200);
     }).observe(main, { childList: true, subtree: true });
 
     setInterval(() => { store = loadStore(); paint(); }, 60000);

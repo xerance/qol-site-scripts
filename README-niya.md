@@ -1,6 +1,6 @@
 # NiyaVisited
 
-**Current version: 4.0.0**
+**Current version: 4.1.0**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
@@ -10,11 +10,13 @@ listing the new addresses, and `shupogaki.moe` is gone.
 It does four things:
 
 1. **Highlights galleries you've already opened** — visited covers get a blue tint.
-2. **Shows a "last viewed" timestamp** on each visited card (e.g. `👁 3h`, `👁 2d`).
+2. **Shows when you opened it** — `👁 3h`, `👁 2d`, in blue.
 3. **Shows how far you read**, when Koakuma knows — `📖 14/71` part way, `✓ 71`
-   finished, in green rather than blue because it is a fact rather than an inference.
+   finished, in green rather than blue because it is a fact from your account rather
+   than an inference from your clicks. This is a **second badge**, not a replacement:
+   the two answer different questions (see below).
 4. **Flags a gallery that changed since you looked** — it keeps its full colour, gets an
-   orange ring and reads `⬆ NEW` instead of a timestamp.
+   orange ring and reads `⬆ NEW` in place of the blue badge.
 
 It works on every surface where cards are listed: the homepage rows, `/browse`, search,
 `/library`, and the related-gallery rows on a gallery's own page. It leaves the **reader**
@@ -23,7 +25,7 @@ It works on every surface where cards are listed: the homepage rows, `/browse`, 
 ## Two histories, and why both
 
 Koakuma keeps a history of its own, under **Library → History**, with your place in each
-gallery and a CSV export. v4 reads it and folds it in. It is **not** a replacement for the
+gallery and a CSV export. v4 reads it and shows it. It is **not** a replacement for the
 local history, and the script does not treat it as one:
 
 - **The site records reading, not looking.** A history entry appears when you open the
@@ -34,23 +36,63 @@ local history, and the script does not treat it as one:
   `/library/history` only. A gallery you read front to back is completely unmarked when
   you meet it again on `/browse`, and there is no "hide read" filter.
 
-So the two are merged. A card counts as visited if **either** source knows it, the badge
-prefers the site's page count when there is one, and "last seen" is whichever of the two
-is more recent. What the site adds is the two things a local store cannot know: a gallery
-you read **on another device**, and **how far you got**.
+So both are shown. What the site adds is the two things a local store cannot know: a
+gallery you read **on another device**, and **how far you got**.
 
 `GET /api/v1/me/history` hands that over on nothing but your session cookie — no API key,
 no CSRF token, 30 entries a page, newest first. The script reads it on load, at most once
 every six hours, and caches the result. **Nothing is ever written to your account**: your
 reading places and History page are left exactly as the site made them.
 
+## Visited and read are different things
+
+Since 4.1 each fact gets its own badge, stacked in the corner of the cover:
+
+| badge | source | means |
+|---|---|---|
+| `👁 3d` | this script | you opened the gallery's page |
+| `📖 14/71` | your account | Koakuma says you read to page 14 of 71 |
+| `✓ 71` | your account | Koakuma says you read all 71 pages |
+| `⬆ NEW` | both | the gallery itself changed since you looked |
+
+A card can carry `👁 3d` and `📖 14/71` at once, or either alone — you can read something
+on your phone without ever opening it in this browser, and you can open fifty galleries
+without reading one. `⬆ NEW` replaces the blue badge rather than joining it: it is the
+same fact plus news, and its tooltip still gives the time the blue badge would have shown.
+
+Turn the split off (**Settings → Show visited and read as separate badges**) and you get
+4.0's single badge back, where the site's page count wins whenever it has one.
+
+## Settings
+
+The **👁** button, bottom right, above NiyaTags' own button if you have both installed.
+Three switches, all on by default:
+
+- **Show visited and read as separate badges** — off gives one badge, as above.
+- **Flag a gallery that changed since you looked** — the `⬆ NEW` check.
+- **Tint the cover of a gallery you have opened** — off keeps the badges and drops the
+  blue wash. The orange ring on an updated card stays either way; that one is news, not
+  history.
+
+Below them is a legend with the real badges in their real colours, and a line saying how
+many galleries the site has a reading record for. The footer has **Re-read the site's
+history** (the six-hour cache, forced) and **Forget local visits…**, which clears this
+script's own record and nothing else — your Koakuma history is untouched, so the green
+badges come straight back on the next refresh.
+
+Settings live under `niya-visited-config` and follow you between tabs and across both
+addresses, like the histories do.
+
 ## How it works (short version)
 
 - When you open a gallery (`/g/{id}`) or its reader, the script saves that id and the
   current time.
-- On any listing it checks each card against that list and adds the tint + badge.
+- On any listing it checks each card against that list and adds the tint + badges.
 - It also marks a card the instant you click it (left **or** middle click), so the
-  highlight is already there if you hit **Back** or open it in a new tab.
+  highlight is already there if you hit **Back** or open it in a new tab. The **back and
+  forward buttons on a mouse** are ignored: they fire the same `auxclick` event at
+  whatever the pointer is over, which until 4.1 recorded a visit to whatever card you
+  happened to be hovering as you navigated away.
 - Cards carry the gallery's own timestamp in a `<time datetime>`, to the second. The
   script saves the stamp a gallery had when you opened it; if the one on the card no
   longer matches, the gallery has been touched since and is flagged `⬆ NEW` instead of
@@ -90,49 +132,53 @@ with a timestamp badge in the corner of the cover.
 
 ## Customizing the look
 
-Open the script and edit the **Settings** block near the top:
+Behaviour is in the settings window; the colours are at the top of the script:
 
 ```js
 const HIGHLIGHT   = 'rgba(2, 129, 255, 0.22)';   // tint over visited covers
-const BADGE_BG    = 'rgba(2, 129, 255, 0.88)';   // timestamp pill background
-const BADGE_FG    = '#ffffff';                   // timestamp pill text color
-const TRACK_UPDATES = true;                      // set false to drop the ⬆ NEW flag
-const READ_BG     = 'rgba(32, 168, 96, 0.92)';   // badge when the site knows your progress
+const BADGE_BG    = 'rgba(2, 129, 255, 0.88)';   // "you opened this" pill
+const BADGE_FG    = '#ffffff';                   // text colour of the pills
 const UPDATE_BG   = 'rgba(255, 140, 0, 0.95)';   // the "updated" ring and badge
+const READ_BG     = 'rgba(32, 168, 96, 0.92)';   // "the site says you read it"
 ```
 
 Refresh behaviour is three constants below those: `READ_REFRESH` (6 hours),
 `READ_PAGE_SIZE` (30, the API's own maximum) and `READ_MAX_PAGES` (40, so a very long
 history can't turn one page load into hundreds of requests).
 
-The badge sits bottom-right of the cover, clear of the language flag (top-left) and the
-site's own read-progress bar (along the bottom). Move it via the `.niya-badge` rule in the
-styles section.
+The badges sit top-right of the cover, clear of the language flag (top-left) and the
+site's own read-progress bar (along the bottom) — and of NiyaTags' chip strip, which
+takes the bottom too. Move them via the `.niya-badges` rule in the styles section; the
+pills themselves are `.niya-badge` plus `.niya-badge-seen`, `-read` or `-new`.
 
 ## Clearing your history
 
-The history lives in your userscript manager, not in the page, so clear it there:
+**Forget local visits…** in the settings window does it for the local half. Or go to the
+storage directly, since it lives in your userscript manager rather than in the page:
 
 - **Violentmonkey / Tampermonkey:** open the dashboard → **NiyaVisited** → the **Storage**
   (or **Values**) tab → delete the `niya-visited` entry. Delete `niya-visited-read` too
-  and it is simply re-read from the site on the next page load.
+  and it is simply re-read from the site on the next page load; delete
+  `niya-visited-config` to go back to the default settings.
 
 Clearing the script's storage does **not** clear Koakuma's own history — that is on your
 account, under **Library → History**, which has its own *Clear* button.
 
 ## Notes / limits
 
-- This is a **bare** version: no hiding, no filtering, no import/export, no settings panel —
-  just highlight + timestamp + progress + the updated flag. Those can be added later.
+- This is still a **bare** version: no hiding, no filtering, no import/export — just
+  highlight + badges + the updated flag.
 - Signed out, the site's history simply isn't available; the script keeps the cached copy
   and carries on with the local one.
 - A gallery is flagged `⬆ NEW` on the strength of its listing stamp moving. That stamp
   changes for any edit to the gallery, not only for added pages.
+- Visits recorded by mistake before 4.1 (see the mouse side buttons, above) can't be told
+  apart from real ones afterwards. **Forget local visits…** is the blunt fix; the site's
+  half of the history is unaffected by it.
 - If the site changes its HTML, the hook to check first is `article[data-gallery-card]`
-  (the site's own attribute) and the `<figure>` overlay the badge is placed in. For the
+  (the site's own attribute) and the `<figure>` overlay the badges are placed in. For the
   read history it is `/api/v1/me/history`, whose entries carry `viewed_at`, `page` and
   `pages` with the gallery id under `relationships.gallery`.
-
 ---
 
 # NiyaTags (companion script)
