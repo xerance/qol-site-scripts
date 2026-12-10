@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      3.0.0
+// @version      3.0.1
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -308,8 +308,9 @@
         .niya-badge {
             position: absolute;
             right: 6px;
-            bottom: 6px;        /* clear of the flag (top-left) and the site's
-                                   own read-progress bar (bottom, 3px tall) */
+            top: 6px;           /* the flag sits top-left, the site's read-progress
+                                   bar along the bottom, and NiyaTags puts its chip
+                                   strip there too — this corner is the free one */
             z-index: 2;
             padding: 3px 6px;
             border-radius: 4px;

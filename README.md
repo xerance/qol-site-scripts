@@ -21,7 +21,7 @@ has been updated since you looked. One history across both addresses.
 Companion to NiyaVisited: your own "My Tags" system. Organize tags into any number of
 **highlight** and **warn** groups (each with a colour), and matching galleries get coloured
 chips + a ring. Includes on-page tagging, a searchable picker backed by the site's tag API,
-and visible-first loading.
+and visible-first loading. Tagging galleries you have not opened needs a free Koakuma API key (Settings › API keys); without one it works from the galleries you have opened.
 → details in [README-niya.md](README-niya.md)
 
 ### F95Visited — `f95-visited.user.js`
@@ -95,8 +95,8 @@ shows how many of the languages are still on screen.
 
 | Script | Site | Version | |
 | --- | --- | --- | --- |
-| NiyaVisited | koakuma.moe / koakuma.si | 3.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js) |
-| NiyaTags | niyaniya.moe / hdoujin.org (pre-Koakuma, needs a rewrite) | 2.3.3 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
+| NiyaVisited | koakuma.moe / koakuma.si | 3.0.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js) |
+| NiyaTags | koakuma.moe / koakuma.si | 3.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
 | F95Visited | f95zone.to | 1.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/f95-visited.user.js) |
 | CumstVisited | cum.st | 1.3.4 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-visited.user.js) |
 | CumstNoPopunders | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-no-popunders.user.js) |

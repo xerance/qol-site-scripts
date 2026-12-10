@@ -1,6 +1,6 @@
 # NiyaVisited
 
-**Current version: 3.0.0**
+**Current version: 3.0.1**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
@@ -98,97 +98,95 @@ The history lives in your userscript manager, not in the page, so clear it there
 
 # NiyaTags (companion script)
 
-**Current version: 2.3.3**
-
-> **⚠️ Out of date — does not run on Koakuma.** This script still targets the old
-> niyaniya.moe / hdoujin.org sites, and needs a rewrite: tag links changed from
-> `/tag/female:bondage` to a numeric `/tags/68`, galleries lost the hash key its API
-> calls were built on, and `api.schale.network` is gone in favour of Koakuma's own
-> `/api/v1/` endpoints. Everything below describes the old behaviour.
+**Current version: 3.0.0**
 
 `niya-tags.user.js` is a **separate** userscript in this folder — your own "My Tags"
-system (like E‑Hentai's), independent of NiyaVisited so you can install/toggle it on its
-own. It marks galleries whose tags match your lists, as colored chips on the card.
+system (like E-Hentai's), independent of NiyaVisited so you can install and toggle it on
+its own. It marks galleries whose tags match your lists with coloured chips and a ring.
 
 ## What it does
 
 - You organize tags into **groups**. There are two kinds — **Highlight** groups (things to
-  spot) and **Warn** groups (things to flag/avoid) — and you can make **as many of each as
-  you like**, each with its own **name and color**.
-- On listings, each card is checked against every group and shows the matching tags as
-  chips **in that group's color**, plus a ring. **Precedence** (used for the ring when a
-  card matches several groups): warn groups beat highlight groups, and within a kind the
-  group higher in the list wins.
-- Tags come from the site's **JSON API** (`/books/detail/{id}/{key}`). Since listing cards
-  don't include tags, the script looks each gallery up once and **caches** it. Galleries you
-  open are cached for free. The API is **strictly rate‑limited (5 req/window)**, so lookups
-  run **one at a time**, honoring the `x-ratelimit-*` headers (backing off until the window
-  resets and leaving a token for the site itself). A full page therefore fills in **over
-  ~20 s** — but it's **visible‑first**: whatever is on screen loads first, re‑prioritized
-  as you scroll, so what you're looking at fills in quickly and off‑screen cards follow.
-  Nothing gets stuck tagless: a throttled response is re‑queued, not cached as empty.
+  spot) and **Warn** groups (things to flag or avoid) — and you can make as many of each as
+  you like, each with its own name and colour.
+- On listings, each card is checked against every group. Matching tags appear as chips
+  along the bottom of the cover **in that group's colour**, plus a ring around the card.
+  **Precedence** (which group colours the ring when a card matches several): warn groups
+  beat highlight groups, and within a kind the group higher in the list wins.
+- On a gallery's own page, every tag gets a small **＋** button for filing it into a group,
+  and tags already in one are tinted with that group's colour.
+
+## Where the tags come from
+
+This is the part that changed most in the move to Koakuma. Three sources, cheapest first:
+
+1. **A gallery's own page** lists every tag in the DOM. Free and complete — opening a
+   gallery caches its tags as a side effect.
+2. **Listing cards** carry a few tags, but only if you set **Settings › Display › Gallery
+   cards › Tags** to *Up to 4* or *Up to 8*. The script will colour with those if it has
+   nothing better, but never caches them as the full answer — they're capped and ordered
+   by what you follow.
+3. **The official API** (`/api/v1/galleries/{id}?include=tags`) is the only way to fill in
+   galleries you haven't opened.
+
+> **The API needs a key.** In the API docs' own words, a gallery's tags "follow your
+> Gallery cards setting, as in the list of galleries: **none without an API key**". Make
+> one under **Settings › API keys** (Koakuma asks for a verified account) with the
+> `read` scope, and paste it into the script's settings window. Without a key the script
+> still works — it just only knows about galleries you have actually opened, and it makes
+> **no** API requests at all rather than firing off a pointless one per card.
+
+The old rate-limit gymnastics are gone with the old API: a key buys **240 requests a
+minute** rather than the five-per-window ceiling `api.schale.network` imposed, so there's
+no priority scheduler any more — just a small queue, three at a time, doing whatever is on
+screen first.
 
 ## Using it
 
-- On **listing pages**, a floating **🏷 button** sits bottom‑right, just **above the site's
-  own "Filters" button**.
-- On a **gallery `/g/` page**, the button appears **right‑aligned in the action row** next
-  to *Copy Tags / Copy Link / Source* (the floating one is hidden there).
-- Either way, click it for the settings window.
+- On **listing pages**, a floating **🏷 button** sits bottom-right.
+- On a **gallery page**, the button appears inline next to **Favorite**.
 
 ### Settings window
 
-- Highlighting is always on — there's no master switch to forget. A gallery is only
-  marked once one of your groups actually has a tag in it, so an empty setup is quiet.
-- **Load on‑screen galleries first** (default on): visible cards load before off‑screen ones,
-  re‑prioritized as you scroll. Turn it **off** to load strictly top‑to‑bottom instead.
-- **Show namespace initial on chips** (default off): card chips prefix the namespace, e.g.
-  `f:tanned` for `female:tanned`, instead of just the name. One letter where it's unique,
-  longer only for first-letter clashes: `f`=female, `m`=male, `a`=artist, `l`=language,
-  `o`=other, `p`=parody, `t`=tag, `u`=uploader, `mag`=magazine, `mix`=mixed, `char`=character,
-  `circ`=circle, `cat`=category, `cos`=cosplayer. The chip colour still shows its group.
-- **Groups:** two sections, *Highlight groups* and *Warn groups*. Use **+ Add group** to
-  make as many as you want; each group has a color swatch, an editable name, a delete (✕),
-  and its tag chips. That's the "how many groups" control — add/remove freely.
-- **Adding tags:** type in the search box, choose the destination group in the **“Add to”**
-  dropdown, then hit **+** on a result (or press Enter). The search substring‑matches real
-  tag names and lists the actual namespaced tags that exist — e.g. `film` → `filming` (any
-  namespace), `female:filming`, `male:filming` — each with a colored **namespace badge**.
-- **Matching rule:** an entry with a namespace (`female:lolicon`) matches that exact tag; a
-  bare entry (`lolicon`) matches that tag in *any* namespace.
-- Where suggestions come from (cached ~weekly, per site): the tag API
-  (`api.hdoujin.org` / `api.schale.network`) for real `female:`/`male:`/`mixed:` content
-  tags and `artist:`/`circle:` names; the API's flat filter list for every other name
-  (parody, character, …) as bare suggestions; the `/tags` page for `tag:` names; and every
-  tag on galleries you've browsed (which carry the real `parody:`/`character:` namespaces).
+- **Load on-screen galleries first** (default on): visible cards are looked up before
+  off-screen ones, re-prioritised as you scroll.
+- **Show namespace initial on chips** (default off): chips read `f:tanned` rather than
+  `tanned`. `f`=female, `m`=male, `a`=artist, `l`=language, `p`=parody, `u`=uploader,
+  `o`=other, `t`=tag, `mix`=mixed, `mag`=magazine, `char`=character, `circ`=circle,
+  `cat`=category, `cos`=cosplayer.
+- **API key:** paste it and hit **Test** — it reports back what the API actually did
+  (works / rejected / no tags), rather than failing silently.
+- **Groups:** two sections, *Highlight* and *Warn*. **+ Add group** makes as many as you
+  want; each has a colour swatch, an editable name, a delete, and its tag chips (click a
+  chip to remove that tag).
+- **Adding tags:** type two or more characters and the picker queries the site's own tag
+  completion (`/api/v1/tags?filter[prefix]=`), which needs no key. Results show the
+  namespace and how many galleries carry the tag. Pick the destination group in the
+  dropdown and press **＋**.
+- **Matching rule:** an entry with a namespace (`female:lolicon`) matches that exact tag;
+  a bare entry (`lolicon`) matches that name in *any* namespace.
 
-## Adding tags from a gallery page
-
-On any gallery's `/g/` page, each tag gets a small **＋** button (it shows **✓** and turns
-the group color once the tag is in a group):
-
-- Click it to open a **mini menu** of your groups (each with its color dot). Click a group
-  to add the tag there; click again to remove it. A tag can be in **multiple** groups.
-- Tags already in a group are **tinted** with that group's color right on the page (the
-  highest‑precedence group's color if it's in several), so you see your picks in context.
-- The ＋ buttons are on every gallery page, always: tagging is never gated behind
-  another setting.
+The weekly "vocabulary" cache v2 kept is gone — the live completion endpoint replaced it.
 
 ## Storage / clearing
 
-Stored in your userscript manager (like NiyaVisited). Keys:
+Stored in your userscript manager, like NiyaVisited:
 
-- `niya-tags-config` — your groups (`{id, kind, name, color, tags[]}`) and the two display
-  options. Upgrading from v1.x auto‑migrates your old highlight/warn lists into a
-  **Highlight 1** and **Warn 1** group, keeping their colors and tags.
-- `niya-tags-cache` — cached gallery→tags (grouped `ny:`/`hd:` like visited). Wipe it with
-  the **Clear tag cache** button in settings.
-- `niya-tags-vocab` — the cached tag vocabulary for the picker (real API tags + `/tags`),
-  per site group, auto‑refreshes weekly.
+- `niya-tags-config` — your groups (`{id, kind, name, color, tags[]}`), the two display
+  options, and your API key.
+- `niya-tags-cache` — cached gallery→tags, keyed by bare gallery id, re-checked monthly.
+  Wipe it with **Clear tag cache** in settings.
+
+> **Upgrading from v2?** Your groups carry over — they're just tag names. The tag *cache*
+> does not: it was keyed `ny:`/`hd:` against the old sites' gallery ids, which were
+> re-minted in the move. Clear it, or let the entries age out.
 
 ## Notes / limits
 
-- The chip strip sits along the **bottom of the thumbnail** (above the title), clear of the
-  NiyaVisited badge up top. Reposition via the `.niya-tags-chips` rule if you like.
-- Suggestions for namespaces other than `tag:` depend on what you've browsed (see "Where
-  suggestions come from" above) — they're not all known up front.
+- The chip strip sits along the **bottom** of the cover; NiyaVisited's badge is **top-right**
+  and the language flag is top-left, so the three don't collide. Reposition via the
+  `.niyat-chips` rule.
+- Without an API key, a listing only lights up for galleries you've opened before (or for
+  whatever few tags the site puts on cards, if you turn that on).
+- If the site changes its HTML, the hook to check first is `[data-tag]` and the
+  `title="namespace:name"` on the tag's own link.

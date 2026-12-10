@@ -1,13 +1,12 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      2.3.3
-// @description  Your own "My Tags" for niyaniya.moe / hdoujin.org / shupogaki.moe — group tags into any number of highlight/warn groups, each with its own color; matching galleries get colored chips + ring. Settings window + on-page tagging included.
+// @version      3.0.0
+// @description  Your own "My Tags" for Koakuma (koakuma.moe / koakuma.si) — group tags into any number of highlight/warn groups, each with its own color; matching galleries get colored chips + a ring. Settings window and on-page tagging included.
 // @author       xerance
-// @match        *://niyaniya.moe/*
-// @match        *://hdoujin.org/*
-// @match        *://shupogaki.moe/*
-// @run-at       document-idle
+// @match        *://koakuma.moe/*
+// @match        *://koakuma.si/*
+// @run-at       document-end
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
@@ -20,466 +19,437 @@
     'use strict';
 
     /*───────────────────────────────────────────────────────────────────────╗
-    │  Tunables & constants                                                    │
+    │  Where tags come from on Koakuma                                         │
+    │                                                                          │
+    │  Three sources, cheapest first:                                          │
+    │                                                                          │
+    │   1. A gallery's own page lists every tag in the DOM. Free, complete,     │
+    │      and it happens whenever you open something.                         │
+    │   2. Listing cards carry tags too — but only if you've set                │
+    │      Settings › Display › Gallery cards › Tags to "Up to 4" or "Up to 8".  │
+    │      Partial by design, so it's a hint, never a cached answer.            │
+    │   3. The official API, /api/v1/galleries/{id}?include=tags. This is the    │
+    │      only way to fill in cards you haven't opened — and per the API docs   │
+    │      it returns no tags at all without an API key ("Verified members       │
+    │      create keys in Settings › API keys"). Paste one into the settings     │
+    │      window and the script uses it.                                       │
+    │                                                                          │
+    │  The old 5-requests-per-window ceiling is gone: a key buys 240 requests    │
+    │  a minute, so there's no elaborate scheduler here any more — just a small   │
+    │  queue that does what's on screen first.                                  │
     ╚───────────────────────────────────────────────────────────────────────*/
-    const RETRY_COOLDOWN = 60000;  // ms before re-trying a gallery whose fetch returned no tags
-    const MASTER_TTL     = 7 * 864e5; // re-fetch the suggestion vocab weekly
 
-    const CFG_KEY   = 'niya-tags-config'; // { groups:[{id,kind,name,color,tags[]}] }
-    const CACHE_KEY = 'niya-tags-cache';  // { "grp:id": { tags:[...], ts } }
-    const VOCAB_KEY = 'niya-tags-vocab';  // { [grp]: { tags:[...], ts } }
+    const API      = '/api/v1';
+    const CARD     = 'article[data-gallery-card]';
+    const CFG_KEY   = 'niya-tags-config'; // { groups:[...], opts:{...}, apiKey }
+    const CACHE_KEY = 'niya-tags-cache';  // { [galleryId]: { tags:[label], ts } }
 
-    const API_BASE = location.hostname.includes('hdoujin')
-        ? 'https://api.hdoujin.org'
-        : 'https://api.schale.network';
-    const NS_MAP = {
-        1: 'artist', 2: 'circle', 3: 'parody', 5: 'character', 7: 'uploader',
-        8: 'male', 9: 'female', 10: 'mixed', 11: 'language', 12: 'other', 13: 'category',
+    const CACHE_TTL      = 30 * 864e5; // re-check a gallery's tags monthly
+    const RETRY_COOLDOWN = 60000;      // ms before re-trying a lookup that failed
+    const CONCURRENCY    = 3;          // parallel lookups; the limit is 240/min
+
+    const PALETTE = ['#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#1abc9c',
+                     '#3498db', '#9b59b6', '#e84393', '#95a5a6'];
+
+    // Namespace short forms, for the optional prefix on chips.
+    const NS_SHORT = {
+        female: 'f', male: 'm', mixed: 'mix', other: 'o', artist: 'a', circle: 'circ',
+        parody: 'p', character: 'char', language: 'l', uploader: 'u', category: 'cat',
+        magazine: 'mag', cosplayer: 'cos', tag: 't',
     };
-    const NS_COLORS = {
-        artist: '#8e44ad', circle: '#16a085', parody: '#27ae60', character: '#2980b9',
-        male: '#2d6cdf', female: '#d6336c', mixed: '#e08a1e', tag: '#5a6272',
-        other: '#5a6272', language: '#7f8c8d', cosplayer: '#c0392b', magazine: '#8d6e63',
-        any: '#4a5060', _default: '#5a6272',
-    };
-
-    // Chip prefix abbreviations (when "show namespace initial" is on). One letter
-    // where it's unique; longer only for first-letter collisions. female=f, male=m.
-    const NS_ABBR = {
-        artist: 'a', female: 'f', male: 'm', language: 'l', other: 'o', parody: 'p',
-        tag: 't', uploader: 'u', magazine: 'mag', mixed: 'mix',
-        character: 'char', circle: 'circ', category: 'cat', cosplayer: 'cos',
-    };
-
-    const DEFAULT_HI = '#25c05a', DEFAULT_WARN = '#e23b3b';
-    const HI_PALETTE   = ['#25c05a', '#2d9cdb', '#9b59b6', '#16a085', '#f39c12', '#1abc9c'];
-    const WARN_PALETTE = ['#e23b3b', '#e67e22', '#c0392b', '#d81b60', '#7f8c8d'];
-
-    const GROUP = location.hostname.includes('hdoujin') ? 'hd' : 'ny'; // gallery-id space
-    const gkey = id => GROUP + ':' + id;
 
     /*───────────────────────────────────────────────────────────────────────╗
-    │  Small helpers                                                           │
+    │  Config                                                                  │
     ╚───────────────────────────────────────────────────────────────────────*/
-    const norm = s => String(s).trim().toLowerCase();
-    const isGalleryPage = () => /^\/g\//.test(location.pathname);
-    const idFromHref = href => { const m = (href || '').match(/\/g\/(\d+)/); return m ? m[1] : null; };
-    const newId = () => 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const DEFAULT_CFG = {
+        groups: [],                     // { id, kind:'highlight'|'warn', name, color, tags[] }
+        opts: { visibleFirst: true, nsPrefix: false },
+        apiKey: '',
+    };
 
-    function hexToRgba(hex, a) {
-        const h = String(hex).replace('#', '');
-        const f = h.length === 3 ? h.split('').map(c => c + c).join('') : h;
-        const n = parseInt(f, 16);
-        return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
-    }
-    function parseTagsFromDoc(doc) {
-        const out = new Set();
-        doc.querySelectorAll('a[href^="/tag/"]').forEach(a => {
-            const m = a.getAttribute('href').match(/^\/tag\/([^:]+):(.+)$/);
-            if (m) out.add((m[1] + ':' + decodeURIComponent(m[2]).replace(/\+/g, ' ')).toLowerCase());
-        });
-        return [...out];
-    }
-    const parseTagsFromHTML = html => parseTagsFromDoc(new DOMParser().parseFromString(html, 'text/html'));
-    // Tags from a /books/detail API response → ["namespace:name", …] (lowercased).
-    function tagsFromDetail(d) {
-        if (!d || !Array.isArray(d.tags)) return [];
-        const out = [];
-        for (const t of d.tags) { if (t && t.name) out.push((NS_MAP[t.namespace] || 'tag') + ':' + String(t.name).toLowerCase()); }
-        return [...new Set(out)];
-    }
-    function tagFromHref(href) {
-        const m = (href || '').match(/^\/tag\/([^:]+):(.+)$/);
-        return m ? (m[1] + ':' + decodeURIComponent(m[2]).replace(/\+/g, ' ')).toLowerCase() : null;
-    }
-    // Does a user entry match a gallery tag?  "ns:name" = exact; bare "name" = any namespace.
-    function entryMatchesTag(entry, tag) {
-        const e = norm(entry);
-        return e.includes(':') ? e === tag : e === tag.slice(tag.indexOf(':') + 1);
+    function loadCfg() {
+        let raw;
+        try { raw = GM_getValue(CFG_KEY, null); } catch (e) { raw = null; }
+        const cfg = Object.assign({}, DEFAULT_CFG, raw || {});
+        cfg.opts = Object.assign({}, DEFAULT_CFG.opts, cfg.opts || {});
+        cfg.groups = Array.isArray(cfg.groups) ? cfg.groups : [];
+        return cfg;
     }
 
-    /*───────────────────────────────────────────────────────────────────────╗
-    │  Config — groups model, with migration from the old 2-list shape.       │
-    ╚───────────────────────────────────────────────────────────────────────*/
-    function normalizeCfg(raw) {
-        raw = raw && typeof raw === 'object' ? raw : {};
-        let groups = Array.isArray(raw.groups) ? raw.groups : null;
-        if (!groups) {
-            // migrate v1.x: { highlightColor, warnColor, highlight[], warn[] }
-            groups = [
-                { id: newId(), kind: 'hi',   name: 'Highlight 1', color: raw.highlightColor || DEFAULT_HI,   tags: Array.isArray(raw.highlight) ? raw.highlight.map(norm) : [] },
-                { id: newId(), kind: 'warn', name: 'Warn 1',      color: raw.warnColor || DEFAULT_WARN,      tags: Array.isArray(raw.warn) ? raw.warn.map(norm) : [] },
-            ];
-        } else {
-            groups = groups.map(g => ({
-                id: g.id || newId(),
-                kind: g.kind === 'warn' ? 'warn' : 'hi',
-                name: typeof g.name === 'string' ? g.name : 'Group',
-                color: typeof g.color === 'string' ? g.color : DEFAULT_HI,
-                tags: Array.isArray(g.tags) ? g.tags.map(norm) : [],
-            }));
+    function saveCfg() {
+        try { GM_setValue(CFG_KEY, cfg); } catch (e) {
+            console.warn('NiyaTags: could not save settings.', e);
         }
-        return {
-            visibleFirst: raw.visibleFirst !== false, // default: load on-screen first
-            showNsPrefix: !!raw.showNsPrefix,         // default: off (chip shows bare name)
-            groups,
-        };
+        rebuildIndex();
+        paint();
+        if (modalRefresh) modalRefresh();
     }
-    function loadCfg() { try { return normalizeCfg(GM_getValue(CFG_KEY, {})); } catch (e) { return normalizeCfg({}); } }
-    function saveCfg() { GM_setValue(CFG_KEY, cfg); }
-    function loadCache() { try { return GM_getValue(CACHE_KEY, {}) || {}; } catch (e) { return {}; } }
-    function saveCache() { GM_setValue(CACHE_KEY, cache); }
 
     let cfg = loadCfg();
+
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  Cache                                                                   │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    function loadCache() {
+        try { return GM_getValue(CACHE_KEY, {}) || {}; } catch (e) { return {}; }
+    }
+    function saveCache() {
+        try { GM_setValue(CACHE_KEY, cache); } catch (e) {
+            console.warn('NiyaTags: could not save cache.', e);
+        }
+    }
     let cache = loadCache();
-    let modalRefresh = null; // set while settings is open, so on-page edits refresh it
-    let gear = null;         // floating settings button (hidden on /g/ pages)
 
-    /*───────────────────────────────────────────────────────────────────────╗
-    │  Group matching & precedence                                             │
-    │  Precedence: warn groups beat highlight groups; within a kind, the       │
-    │  group earlier in the list wins.                                         │
-    ╚───────────────────────────────────────────────────────────────────────*/
-    const groupRank = (g, idx) => (g.kind === 'warn' ? 0 : 1e6) + idx;
-
-    function matchGroups(tags) { // → [{group, matched:[galleryTags], rank}] sorted by precedence
-        const res = [];
-        cfg.groups.forEach((g, idx) => {
-            const matched = tags.filter(t => g.tags.some(e => entryMatchesTag(e, t)));
-            if (matched.length) res.push({ group: g, matched, rank: groupRank(g, idx) });
-        });
-        res.sort((a, b) => a.rank - b.rank);
-        return res;
+    function remember(id, tags) {
+        cache[id] = { tags, ts: Date.now() };
+        saveCache();
     }
-    function primaryGroup(tag) { // highest-precedence group a single tag belongs to
-        let best = null, bestRank = Infinity;
-        cfg.groups.forEach((g, idx) => {
-            if (g.tags.some(e => entryMatchesTag(e, tag))) {
-                const r = groupRank(g, idx);
-                if (r < bestRank) { bestRank = r; best = g; }
-            }
-        });
-        return best;
-    }
-    function toggleTagInGroup(tag, groupId) {
-        tag = norm(tag);
-        const g = cfg.groups.find(x => x.id === groupId);
-        if (!g) return;
-        const i = g.tags.indexOf(tag);
-        if (i > -1) g.tags.splice(i, 1); else g.tags.push(tag);
-        saveCfg();
-        if (isGalleryPage()) decorateGalleryTags();
-        applyToCards();
-        if (modalRefresh && document.querySelector('.niyat-overlay')) modalRefresh();
+    function cached(id) {
+        const hit = cache[id];
+        if (!hit) return null;
+        if (Date.now() - hit.ts > CACHE_TTL) return null;
+        return hit.tags;
     }
 
     /*───────────────────────────────────────────────────────────────────────╗
-    │  Throttled fetch queue for gallery tags — uses the JSON detail API       │
-    │  (/books/detail/{id}/{key}); reliable & complete, unlike scraping the    │
-    │  /g/ HTML page (which can come back partial behind Cloudflare).          │
+    │  Matching                                                                │
+    │                                                                          │
+    │  A group entry is either "female:lolicon" (that exact tag) or "lolicon"   │
+    │  (that name in any namespace). Both forms are indexed up front so a card   │
+    │  match is a couple of map lookups, not a scan of every group.             │
     ╚───────────────────────────────────────────────────────────────────────*/
-    const queue = [];
-    const queued = new Set();
-    const failAt = {}; // k -> last time a fetch came back empty/failed (for retry cooldown)
-    let active = 0;
+    let exact = new Map();  // "female:lolicon" -> [groupId...]
+    let bare = new Map();   // "lolicon"        -> [groupId...]
 
-    // The detail API is strictly rate-limited (x-ratelimit-limit: 5). So we go ONE
-    // request at a time and honor the response headers: when tokens run low we back
-    // off until x-ratelimit-reset, leaving one token for the site's own requests.
-    // A 429 is re-queued (not a failure) so cards further down the page still load.
-    let rlRemaining = Infinity, rlResetMs = 0;
-    const RL_BUFFER = 1;
-
-    // A cache entry is only "good" if it actually has tags; empty ones are treated
-    // as missing so they re-fetch.
-    const cacheHit = k => { const e = cache[k]; return !!(e && e.tags && e.tags.length); };
-    const inCooldown = k => failAt[k] && Date.now() - failAt[k] < RETRY_COOLDOWN;
-
-    function enqueue(id, key) {
-        const k = gkey(id);
-        if (cacheHit(k) || queued.has(k) || inCooldown(k)) return;
-        queued.add(k); queue.push({ k, id, key }); pump();
-    }
-    // Visible-first priority: on-screen cards first (ordered top→down), then cards
-    // just below the viewport, then ones already scrolled past. Re-evaluated on
-    // every pick, so what you're looking at loads first as you scroll.
-    function jobPriority(job) {
-        const a = document.querySelector('a[href^="/g/' + job.id + '/"]');
-        if (!a) return 1e9;
-        const r = a.getBoundingClientRect();
-        const vh = window.innerHeight || document.documentElement.clientHeight;
-        if (r.bottom >= 0 && r.top <= vh) return Math.max(0, r.top); // visible
-        if (r.top > vh) return 1e5 + (r.top - vh);                   // below the fold
-        return 1e7 + (-r.bottom);                                    // above (scrolled past)
-    }
-
-    function pump() {
-        if (active || !queue.length) return;
-        const now = Date.now();
-        if (rlRemaining <= RL_BUFFER && rlResetMs > now) { setTimeout(pump, rlResetMs - now + 150); return; }
-        let job;
-        if (cfg.visibleFirst) {
-            let bi = 0, bk = Infinity;
-            for (let i = 0; i < queue.length; i++) { const p = jobPriority(queue[i]); if (p < bk) { bk = p; bi = i; } }
-            job = queue.splice(bi, 1)[0];
-        } else {
-            job = queue.shift(); // top-to-bottom (order enqueued)
-        }
-        active++;
-        let requeued = false;
-        fetch(API_BASE + '/books/detail/' + job.id + '/' + job.key, { credentials: 'omit' })
-            .then(async r => {
-                const rem = r.headers.get('x-ratelimit-remaining'), rst = r.headers.get('x-ratelimit-reset');
-                if (rem !== null) rlRemaining = parseInt(rem, 10);
-                if (rst !== null) rlResetMs = parseInt(rst, 10) * 1000;
-                if (r.status === 429) { requeued = true; queue.push(job); return; } // throttled → retry after reset
-                let d = null; try { d = await r.json(); } catch (e) {}
-                const tags = tagsFromDetail(d);
-                if (tags.length) { cache[job.k] = { tags, ts: Date.now() }; delete failAt[job.k]; }
-                else { failAt[job.k] = Date.now(); }
-            })
-            .catch(() => { failAt[job.k] = Date.now(); })
-            .finally(() => {
-                if (!requeued) queued.delete(job.k);
-                active--;
-                scheduleFlush();
-                setTimeout(pump, 40);
-            });
-    }
-    let flushTimer = null;
-    function scheduleFlush() {
-        if (flushTimer) return;
-        flushTimer = setTimeout(() => { flushTimer = null; saveCache(); applyToCards(); }, 250);
-    }
-
-    /*───────────────────────────────────────────────────────────────────────╗
-    │  Card painting                                                           │
-    ╚───────────────────────────────────────────────────────────────────────*/
-    function clearDecorations(root = document) {
-        root.querySelectorAll('.niya-tagged').forEach(c => c.classList.remove('niya-tagged'));
-        root.querySelectorAll('.niya-tags-ring, .niya-tags-chips').forEach(el => el.remove());
-    }
-    function decorate(card, matches) {
-        if (!matches.length) {
-            card.classList.remove('niya-tagged');
-            card.querySelector('.niya-tags-ring')?.remove();
-            card.querySelector('.niya-tags-chips')?.remove();
-            return;
-        }
-        card.classList.add('niya-tagged');
-
-        let ring = card.querySelector(':scope > .niya-tags-ring');
-        if (!ring) { ring = document.createElement('div'); ring.className = 'niya-tags-ring'; card.appendChild(ring); }
-        ring.style.boxShadow = 'inset 0 0 0 3px ' + matches[0].group.color;
-
-        const imgArea = card.querySelector('.grow') || card;
-        if (getComputedStyle(imgArea).position === 'static') imgArea.style.position = 'relative';
-        let chips = card.querySelector('.niya-tags-chips');
-        if (!chips) { chips = document.createElement('div'); chips.className = 'niya-tags-chips'; imgArea.appendChild(chips); }
-        chips.innerHTML = '';
-        for (const m of matches) {
-            for (const t of m.matched) {
-                const span = document.createElement('span');
-                span.className = 'niya-tag-chip';
-                span.style.background = m.group.color;
-                let label = t.includes(':') ? t.slice(t.indexOf(':') + 1) : t;
-                if (cfg.showNsPrefix && t.includes(':')) {
-                    const ns = t.slice(0, t.indexOf(':'));
-                    label = (NS_ABBR[ns] || ns[0]) + ':' + label; // e.g. f:tanned, mix:incest
-                }
-                span.textContent = (m.group.kind === 'warn' ? '⚠ ' : '') + label;
-                span.title = m.group.name + ' · ' + t;
-                chips.appendChild(span);
+    function rebuildIndex() {
+        exact = new Map();
+        bare = new Map();
+        for (const g of cfg.groups) {
+            for (const t of g.tags || []) {
+                const key = String(t).toLowerCase().trim();
+                if (!key) continue;
+                const map = key.includes(':') ? exact : bare;
+                if (!map.has(key)) map.set(key, []);
+                map.get(key).push(g.id);
             }
         }
     }
-    function cacheCurrentGallery() {
-        const m = location.pathname.match(/^\/g\/(\d+)/);
-        if (!m) return;
-        const k = gkey(m[1]);
-        const tags = parseTagsFromDoc(document);
-        if (!tags.length) return;
-        // The page you actually loaded is authoritative — (re)cache it, overwriting
-        // any missing/empty/shorter entry from an earlier failed listing fetch.
-        const e = cache[k];
-        if (e && e.tags && e.tags.length >= tags.length) return;
-        cache[k] = { tags, ts: Date.now() }; delete failAt[k]; scheduleFlush();
+    rebuildIndex();
+
+    const groupById = id => cfg.groups.find(g => g.id === id) || null;
+
+    // Warn groups outrank highlight groups; within a kind, higher in the list wins.
+    function precedence(g) {
+        return (g.kind === 'warn' ? 0 : 1) * 1000 + cfg.groups.indexOf(g);
     }
 
-    /*───────────────────────────────────────────────────────────────────────╗
-    │  /g/ page: per-tag ＋ that opens a mini group menu, and group tinting.   │
-    ╚───────────────────────────────────────────────────────────────────────*/
-    let gmenu = null, gmenuTag = null;
-    function closeGroupMenu() {
-        if (!gmenu) return;
-        gmenu.remove(); gmenu = null; gmenuTag = null;
-        document.removeEventListener('mousedown', gmenuOutside, true);
-    }
-    function gmenuOutside(e) { if (gmenu && !gmenu.contains(e.target)) closeGroupMenu(); }
-    function renderGroupMenu() {
-        gmenu.innerHTML = '';
-        if (!cfg.groups.length) {
-            const d = document.createElement('div');
-            d.className = 'niyat-gmenu-empty'; d.textContent = 'No groups — add some in settings';
-            gmenu.appendChild(d); return;
-        }
-        cfg.groups.forEach(g => {
-            const inG = g.tags.includes(gmenuTag);
-            const row = document.createElement('div');
-            row.className = 'niyat-gmenu-row' + (inG ? ' active' : '');
-            const dot = document.createElement('span'); dot.className = 'niyat-gmenu-dot'; dot.style.background = g.color;
-            const nm = document.createElement('span'); nm.className = 'niyat-gmenu-name'; nm.textContent = (g.kind === 'warn' ? '⚠ ' : '') + (g.name || '(unnamed)');
-            const ck = document.createElement('span'); ck.className = 'niyat-gmenu-check'; ck.textContent = inG ? '✓' : '';
-            row.append(dot, nm, ck);
-            const stop = e => { e.preventDefault(); e.stopPropagation(); };
-            row.addEventListener('mousedown', stop);
-            row.addEventListener('click', e => { stop(e); toggleTagInGroup(gmenuTag, g.id); renderGroupMenu(); });
-            gmenu.appendChild(row);
-        });
-    }
-    function openGroupMenu(anchor, tag) {
-        closeGroupMenu();
-        gmenuTag = norm(tag);
-        gmenu = document.createElement('div');
-        gmenu.className = 'niyat-gmenu';
-        renderGroupMenu();
-        document.body.appendChild(gmenu);
-        const r = anchor.getBoundingClientRect();
-        gmenu.style.top = (r.bottom + 4) + 'px';
-        gmenu.style.left = Math.max(6, Math.min(r.left, innerWidth - gmenu.offsetWidth - 6)) + 'px';
-        setTimeout(() => document.addEventListener('mousedown', gmenuOutside, true), 0);
-    }
-    function decorateGalleryTags() {
-        document.querySelectorAll('a[href^="/tag/"]').forEach(a => {
-            const tag = tagFromHref(a.getAttribute('href'));
-            if (!tag) return;
-
-            let ctl = a.querySelector(':scope > .niyat-g-ctl');
-            if (!ctl) {
-                ctl = document.createElement('span');
-                ctl.className = 'niyat-g-ctl';
-                const btn = document.createElement('b');
-                btn.className = 'niyat-g-btn'; btn.title = 'Add to a group';
-                const stop = e => { e.preventDefault(); e.stopPropagation(); };
-                btn.addEventListener('mousedown', stop);
-                btn.addEventListener('click', e => { stop(e); openGroupMenu(btn, tag); });
-                ctl.appendChild(btn);
-                a.appendChild(ctl);
+    // Which of a gallery's tags belong to a group of yours, and to which.
+    function matchesFor(tags) {
+        const hits = [];
+        for (const label of tags || []) {
+            const low = String(label).toLowerCase();
+            const name = low.includes(':') ? low.slice(low.indexOf(':') + 1) : low;
+            const ids = (exact.get(low) || []).concat(bare.get(name) || []);
+            for (const id of new Set(ids)) {
+                const g = groupById(id);
+                if (g) hits.push({ label, group: g });
             }
-
-            const pg = primaryGroup(tag);
-            const n = cfg.groups.filter(g => g.tags.includes(tag)).length;
-            if (pg) { a.style.boxShadow = 'inset 0 0 0 2px ' + pg.color; a.style.background = hexToRgba(pg.color, 0.18); a.classList.add('niyat-g-on'); }
-            else { a.style.boxShadow = ''; a.style.background = ''; a.classList.remove('niyat-g-on'); }
-
-            const btn = ctl.querySelector('.niyat-g-btn');
-            btn.textContent = n ? '✓' : '+';
-            btn.classList.toggle('active', n > 0);
-            btn.style.background = n && pg ? pg.color : '';
-        });
-    }
-
-    // NiyaTags button in the gallery's Copy Tags / Copy Link / Source row (right-aligned).
-    function injectGallerySettingsButton() {
-        const anchor = [...document.querySelectorAll('.actions button, .actions a')]
-            .find(e => /^\s*(copy tags|copy link|source)\s*$/i.test(e.textContent.trim()));
-        const row = anchor ? (anchor.closest('.actions') || anchor.parentElement) : null;
-        if (!row) return false;
-        let btn = row.querySelector('.niyat-g-settings');
-        if (!btn) {
-            btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'niyat-g-settings border rounded flex items-center gap-5 py-4 px-10';
-            btn.style.marginLeft = 'auto';
-            btn.title = 'NiyaTags settings';
-            btn.innerHTML = '<span class="uppercase">🏷 NiyaTags</span>';
-            btn.addEventListener('click', openSettings);
         }
-        if (row.lastElementChild !== btn) row.appendChild(btn); // keep last so Source doesn't shift
-        return true;
-    }
-
-    function applyToCards() {
-        if (isGalleryPage()) {
-            cacheCurrentGallery();
-            clearDecorations();
-            const inlined = injectGallerySettingsButton();
-            if (gear) gear.style.display = inlined ? 'none' : '';
-            decorateGalleryTags();
-            return;
-        }
-        if (gear) gear.style.display = '';
-
-        if (!cfg.groups.some(g => g.tags.length)) { clearDecorations(); return; }
-
-        const seen = new Set();
-        document.querySelectorAll('a[href^="/g/"]').forEach(a => {
-            const m = (a.getAttribute('href') || '').match(/\/g\/(\d+)\/(\w+)/);
-            if (!m) return;
-            const id = m[1], key = m[2];
-            const card = a.closest('article') || a;
-            if (seen.has(card)) return;
-            seen.add(card);
-            const k = gkey(id);
-            if (!cacheHit(k)) { enqueue(id, key); return; } // missing or empty → (re)fetch via API
-            decorate(card, matchGroups(cache[k].tags));
-        });
+        return hits;
     }
 
     /*───────────────────────────────────────────────────────────────────────╗
-    │  Suggestion vocabulary (API + /tags + browsed cache)                     │
+    │  Reading tags out of the page                                            │
+    │                                                                          │
+    │  Every tag chip the site renders carries its id in data-tag and its full   │
+    │  "namespace:name" in the anchor's title — on a gallery page and on a card  │
+    │  alike. That's the whole parser.                                         │
     ╚───────────────────────────────────────────────────────────────────────*/
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
-    async function fetchApiTags() {
+    function tagsIn(root) {
         const out = [];
-        for (const n of [0, 1, 2]) { // 0=male/female/mixed, 1=artist, 2=circle
-            try {
-                const url = API_BASE + '/books/tags' + (n ? '?namespace=' + n : '');
-                const arr = await fetch(url, { credentials: 'omit' }).then(r => r.json());
-                if (Array.isArray(arr)) for (const t of arr) {
-                    const ns = NS_MAP[t.namespace];
-                    if (ns && t.name) out.push(ns + ':' + String(t.name).toLowerCase());
-                }
-            } catch (e) {}
-            await sleep(500);
+        for (const el of root.querySelectorAll('[data-tag]')) {
+            const a = el.querySelector('a[href^="/tags/"]') ||
+                      (el.matches('a[href^="/tags/"]') ? el : null);
+            const label = a && a.getAttribute('title');
+            if (label) out.push(label.trim().toLowerCase());
         }
         return out;
     }
-    async function fetchFilterNames() {
-        try {
-            const arr = await fetch(API_BASE + '/books/tags/filters', { credentials: 'omit' }).then(r => r.json());
-            return Array.isArray(arr) ? arr.map(t => String(t.name || '').toLowerCase()).filter(Boolean) : [];
-        } catch (e) { return []; }
+
+    const idFromHref = href => {
+        const m = (href || '').match(/\/g\/(\d+)/);
+        return m ? m[1] : null;
+    };
+    const idOfCard = card => {
+        const a = card.querySelector('a[href*="/g/"]');
+        return idFromHref(a && a.getAttribute('href'));
+    };
+    const pageGalleryId = () => {
+        const m = location.pathname.match(/^\/g\/(\d+)/);
+        return m ? m[1] : null;
+    };
+
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  Looking tags up through the API                                         │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    const failedAt = new Map(); // galleryId -> when its last lookup failed
+    const queue = [];
+    let running = 0;
+    let apiTrouble = '';        // last thing the API complained about, for settings
+
+    function apiHeaders() {
+        const h = { 'Accept': 'application/vnd.api+json' };
+        if (cfg.apiKey) h['Authorization'] = 'Bearer ' + cfg.apiKey.trim();
+        return h;
     }
-    async function fetchHtmlTags() {
-        try {
-            const html = await fetch(location.origin + '/tags', { credentials: 'omit' }).then(r => r.text());
-            return parseTagsFromHTML(html);
-        } catch (e) { return []; }
+
+    async function fetchTags(id) {
+        const r = await fetch(`${API}/galleries/${id}?include=tags`, {
+            headers: apiHeaders(),
+            credentials: 'omit', // the key is the credential; don't ride on the session
+        });
+        if (r.status === 401) { apiTrouble = 'The API key was rejected (401).'; return null; }
+        if (r.status === 403) { apiTrouble = 'The API key lacks the read scope (403).'; return null; }
+        if (r.status === 429) { apiTrouble = 'Rate limited (429) — backing off.'; return null; }
+        if (!r.ok) { apiTrouble = 'The API answered ' + r.status + '.'; return null; }
+
+        const body = await r.json();
+        const inc = Array.isArray(body.included) ? body.included : [];
+        const tags = inc
+            .filter(x => x.type === 'tags' && x.attributes)
+            .map(x => (x.attributes.namespace ? x.attributes.namespace + ':' : '') +
+                      x.attributes.name)
+            .map(s => s.toLowerCase());
+
+        if (!tags.length) {
+            apiTrouble = cfg.apiKey
+                ? 'The API returned no tags. Check Settings › Display › Gallery cards › Tags.'
+                : 'No API key set — the API returns no tags without one.';
+            return null;
+        }
+        apiTrouble = '';
+        return tags;
     }
-    async function buildVocab() {
-        let store = {};
-        try { store = GM_getValue(VOCAB_KEY, {}) || {}; } catch (e) {}
-        const cached = store[GROUP];
-        if (cached && Array.isArray(cached.tags) && Date.now() - cached.ts < MASTER_TTL) return cached.tags;
-        const api = await fetchApiTags(); await sleep(500);
-        const names = await fetchFilterNames(); await sleep(500);
-        const html = await fetchHtmlTags();
-        const tags = [...new Set([...api, ...names, ...html])];
-        if (tags.length) { store[GROUP] = { tags, ts: Date.now() }; GM_setValue(VOCAB_KEY, store); return tags; }
-        return cached ? cached.tags : [];
+
+    function pump() {
+        while (running < CONCURRENCY && queue.length) {
+            // On-screen cards first, so what you're looking at fills in first.
+            if (cfg.opts.visibleFirst) {
+                queue.sort((a, b) => (onScreen(b.card) ? 1 : 0) - (onScreen(a.card) ? 1 : 0));
+            }
+            const job = queue.shift();
+            if (cached(job.id)) continue;
+            running++;
+            fetchTags(job.id)
+                .then(tags => { if (tags) { remember(job.id, tags); paint(); }
+                                else failedAt.set(job.id, Date.now()); })
+                .catch(() => failedAt.set(job.id, Date.now()))
+                .finally(() => { running--; pump(); });
+        }
     }
-    async function getVocab() {
-        const set = new Set(await buildVocab());
-        for (const k in cache) { const e = cache[k]; if (e && Array.isArray(e.tags)) e.tags.forEach(t => set.add(t)); }
-        return [...set].sort();
+
+    function onScreen(el) {
+        if (!el || !el.isConnected) return false;
+        const r = el.getBoundingClientRect();
+        return r.bottom > 0 && r.top < innerHeight;
+    }
+
+    function request(id, card) {
+        // Without a key the API answers with no tags at all, so a listing would
+        // fire off one pointless request per card — 48 of them a page, against
+        // an anonymous ceiling of 120 a minute that your own browsing shares.
+        if (!cfg.apiKey) return;
+        if (cached(id)) return;
+        if (queue.some(j => j.id === id)) return;
+        const failed = failedAt.get(id);
+        if (failed && Date.now() - failed < RETRY_COOLDOWN) return;
+        queue.push({ id, card });
+        pump();
+    }
+
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  Painting the cards                                                      │
+    │                                                                          │
+    │  Chips go along the bottom of the cover, inside the overlay layer the      │
+    │  site already keeps there. The ring is the highest-precedence group's      │
+    │  color. Writes only happen on a real change.                             │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    function overlayOf(card) {
+        const fig = card.querySelector('figure');
+        if (!fig) return null;
+        return fig.querySelector(':scope > div.absolute') || fig;
+    }
+
+    function chipLabel(label) {
+        const i = label.indexOf(':');
+        const ns = i < 0 ? '' : label.slice(0, i);
+        const name = i < 0 ? label : label.slice(i + 1);
+        if (!cfg.opts.nsPrefix || !ns) return name;
+        return (NS_SHORT[ns] || ns[0]) + ':' + name;
+    }
+
+    function dressCard(card, tags) {
+        const hits = matchesFor(tags);
+        if (!hits.length) { undressCard(card); return; }
+
+        // One chip per tag, strongest group first.
+        hits.sort((a, b) => precedence(a.group) - precedence(b.group));
+        const top = hits[0].group;
+
+        card.classList.add('niyat-hit');
+        const layer = overlayOf(card);
+        if (!layer) return;
+
+        let ring = layer.querySelector(':scope > .niyat-ring');
+        if (!ring) {
+            ring = document.createElement('div');
+            ring.className = 'niyat-ring';
+            layer.appendChild(ring);
+        }
+        if (ring.style.boxShadow.indexOf(top.color) < 0) {
+            ring.style.boxShadow = `inset 0 0 0 3px ${top.color}`;
+        }
+
+        let strip = layer.querySelector(':scope > .niyat-chips');
+        if (!strip) {
+            strip = document.createElement('div');
+            strip.className = 'niyat-chips';
+            layer.appendChild(strip);
+        }
+        const want = hits.map(h => chipLabel(h.label) + '\u0000' + h.group.color).join('\u0001');
+        if (strip.dataset.want === want) return; // already exactly this
+        strip.dataset.want = want;
+        strip.textContent = '';
+        for (const h of hits) {
+            const chip = document.createElement('span');
+            chip.className = 'niyat-chip';
+            chip.style.background = h.group.color;
+            chip.textContent = chipLabel(h.label);
+            chip.title = h.label + ' — ' + h.group.name;
+            strip.appendChild(chip);
+        }
+    }
+
+    function undressCard(card) {
+        if (card.classList.contains('niyat-hit')) card.classList.remove('niyat-hit');
+        const ring = card.querySelector('.niyat-ring');
+        if (ring) ring.remove();
+        const strip = card.querySelector('.niyat-chips');
+        if (strip) strip.remove();
+    }
+
+    function paint() {
+        for (const card of document.querySelectorAll(CARD)) {
+            const id = idOfCard(card);
+            if (!id) continue;
+
+            let tags = cached(id);
+            if (!tags) {
+                // The site may be rendering a few tags on the card itself. Good
+                // enough to colour with, not good enough to cache as the truth.
+                const onCard = tagsIn(card);
+                if (onCard.length) tags = onCard;
+            }
+
+            if (tags) dressCard(card, tags);
+            else undressCard(card);
+
+            // Ask for the full set unless we already have it cached.
+            if (!cached(id) && cfg.groups.length) request(id, card);
+        }
+    }
+
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  A gallery's own page — free tags, and the + control on each chip        │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    function harvestGalleryPage() {
+        const id = pageGalleryId();
+        if (!id) return;
+        const tags = tagsIn(document);
+        if (tags.length) remember(id, tags);
+    }
+
+    function decorateGalleryTags() {
+        if (!pageGalleryId()) return;
+        for (const holder of document.querySelectorAll('[data-tag]')) {
+            const a = holder.querySelector('a[href^="/tags/"]');
+            const label = a && (a.getAttribute('title') || '').trim().toLowerCase();
+            if (!label) continue;
+
+            const hits = matchesFor([label]);
+            const top = hits.sort((x, y) => precedence(x.group) - precedence(y.group))[0];
+            if (top) {
+                a.style.boxShadow = 'inset 0 0 0 2px ' + top.group.color;
+                a.style.background = rgba(top.group.color, 0.18);
+            } else {
+                a.style.boxShadow = '';
+                a.style.background = '';
+            }
+
+            let btn = holder.querySelector(':scope > .niyat-add');
+            if (!btn) {
+                btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'niyat-add';
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openTagMenu(btn, label);
+                });
+                holder.appendChild(btn);
+            }
+            const mark = top ? '✓' : '＋';
+            if (btn.textContent !== mark) btn.textContent = mark;
+            btn.style.color = top ? top.group.color : '';
+            btn.title = top ? 'In ' + top.group.name : 'Add to a group';
+        }
+    }
+
+    function openTagMenu(anchor, label) {
+        document.querySelectorAll('.niyat-menu').forEach(m => m.remove());
+        if (!cfg.groups.length) { openSettings(); return; }
+
+        const menu = document.createElement('div');
+        menu.className = 'niyat-menu';
+        for (const g of cfg.groups) {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'niyat-menu-row';
+            const inIt = (g.tags || []).some(t => String(t).toLowerCase() === label);
+            row.innerHTML = `<span class="niyat-dot" style="background:${g.color}"></span>`;
+            row.appendChild(document.createTextNode(g.name + (inIt ? '  ✓' : '')));
+            row.addEventListener('click', () => {
+                toggleTagInGroup(g.id, label);
+                menu.remove();
+            });
+            menu.appendChild(row);
+        }
+        document.body.appendChild(menu);
+        const r = anchor.getBoundingClientRect();
+        menu.style.top = (r.bottom + scrollY + 4) + 'px';
+        menu.style.left = Math.min(r.left + scrollX, innerWidth - 220) + 'px';
+
+        setTimeout(() => {
+            document.addEventListener('click', function off(e) {
+                if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('click', off, true); }
+            }, true);
+        }, 0);
+    }
+
+    function toggleTagInGroup(groupId, label) {
+        const g = groupById(groupId);
+        if (!g) return;
+        g.tags = g.tags || [];
+        const i = g.tags.findIndex(t => String(t).toLowerCase() === label);
+        if (i >= 0) g.tags.splice(i, 1); else g.tags.push(label);
+        saveCfg();
+        decorateGalleryTags();
     }
 
     /*───────────────────────────────────────────────────────────────────────╗
     │  Settings window                                                         │
     ╚───────────────────────────────────────────────────────────────────────*/
-    let vocab = null;
-    const SYNTH_NS = ['female', 'male', 'tag'];
+    let modalRefresh = null;
 
     function openSettings() {
         if (document.querySelector('.niyat-overlay')) return;
@@ -487,289 +457,389 @@
         const overlay = document.createElement('div');
         overlay.className = 'niyat-overlay';
         overlay.innerHTML = `
-        <div class="niyat-panel">
-            <div class="niyat-head"><span>NiyaTags</span><button class="niyat-close" title="Close">✕</button></div>
-            <div class="niyat-body">
-                <p class="niyat-hint">Cards are checked against your groups below. First view of a page fetches each gallery's tags (throttled) and caches them.</p>
-                <label class="niyat-row niyat-opt"><input type="checkbox" class="niyat-visfirst"> Load on‑screen galleries first <span class="niyat-opthint">(off = top to bottom)</span></label>
-                <label class="niyat-row niyat-opt"><input type="checkbox" class="niyat-nsprefix"> Show namespace initial on chips <span class="niyat-opthint">(e.g. <code>f:tanned</code>)</span></label>
-
-                <div class="niyat-add">
-                    <div class="niyat-addrow">
-                        <input type="text" class="niyat-search" placeholder="Search tags (or type any namespace:tag)…" autocomplete="off">
-                        <label class="niyat-targetlabel">Add to <select class="niyat-target"></select></label>
-                    </div>
-                    <div class="niyat-results"></div>
+            <div class="niyat-win" role="dialog" aria-label="NiyaTags settings">
+                <header class="niyat-head">
+                    <strong>NiyaTags</strong>
+                    <button type="button" class="niyat-x" aria-label="Close">✕</button>
+                </header>
+                <div class="niyat-status"></div>
+                <div class="niyat-body">
+                    <section class="niyat-sec">
+                        <label class="niyat-opt"><input type="checkbox" data-opt="visibleFirst"> Load on-screen galleries first</label>
+                        <label class="niyat-opt"><input type="checkbox" data-opt="nsPrefix"> Show namespace initial on chips</label>
+                    </section>
+                    <section class="niyat-sec">
+                        <h4>API key</h4>
+                        <p class="niyat-hint">Listing cards only get tags through the API, and the API
+                           returns none without a key. Make one at
+                           <a href="/settings/api-keys" target="_blank" rel="noreferrer">Settings › API keys</a>
+                           with the <code>read</code> scope.</p>
+                        <div class="niyat-row">
+                            <input type="password" class="niyat-key" placeholder="Paste your API key" autocomplete="off">
+                            <button type="button" class="niyat-test">Test</button>
+                        </div>
+                    </section>
+                    <section class="niyat-sec niyat-groups"></section>
+                    <section class="niyat-sec">
+                        <h4>Add tags</h4>
+                        <div class="niyat-row">
+                            <input type="text" class="niyat-search" placeholder="Start typing a tag…" autocomplete="off">
+                            <select class="niyat-dest"></select>
+                        </div>
+                        <div class="niyat-results"></div>
+                    </section>
                 </div>
-
-                <div class="niyat-section">
-                    <div class="niyat-sechead"><h4>Highlight groups</h4><button class="niyat-addhi">+ Add group</button></div>
-                    <div class="niyat-higroups"></div>
-                </div>
-                <div class="niyat-section">
-                    <div class="niyat-sechead"><h4>Warn groups</h4><button class="niyat-addwarn">+ Add group</button></div>
-                    <div class="niyat-warngroups"></div>
-                </div>
-            </div>
-            <div class="niyat-foot"><button class="niyat-clearcache">Clear tag cache</button><span class="niyat-status"></span></div>
-        </div>`;
+                <footer class="niyat-foot">
+                    <button type="button" class="niyat-clear">Clear tag cache</button>
+                </footer>
+            </div>`;
         document.body.appendChild(overlay);
 
         const $ = sel => overlay.querySelector(sel);
-        const search = $('.niyat-search');
-        const target = $('.niyat-target');
-        const results = $('.niyat-results');
-        const status = $('.niyat-status');
-        const visfirst = $('.niyat-visfirst'); visfirst.checked = cfg.visibleFirst;
-        const nsprefix = $('.niyat-nsprefix'); nsprefix.checked = cfg.showNsPrefix;
+        const close = () => {
+            overlay.remove();
+            modalRefresh = null;
+        };
+        $('.niyat-x').addEventListener('click', close);
+        overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
 
-        const commit = () => { saveCfg(); applyToCards(); };
-        const refreshGallery = () => { if (isGalleryPage()) decorateGalleryTags(); };
-
-        function renderTarget() {
-            const prev = target.value;
-            target.innerHTML = '';
-            for (const [kind, label] of [['hi', 'Highlight'], ['warn', 'Warn']]) {
-                const gs = cfg.groups.filter(g => g.kind === kind);
-                if (!gs.length) continue;
-                const og = document.createElement('optgroup'); og.label = label;
-                gs.forEach(g => { const o = document.createElement('option'); o.value = g.id; o.textContent = g.name; og.appendChild(o); });
-                target.appendChild(og);
-            }
-            if ([...target.options].some(o => o.value === prev)) target.value = prev;
+        for (const box of overlay.querySelectorAll('[data-opt]')) {
+            box.checked = !!cfg.opts[box.dataset.opt];
+            box.addEventListener('change', () => {
+                cfg.opts[box.dataset.opt] = box.checked;
+                saveCfg();
+            });
         }
 
-        function groupBox(g) {
-            const wrap = document.createElement('div'); wrap.className = 'niyat-group';
-            const head = document.createElement('div'); head.className = 'niyat-group-head';
-            const color = document.createElement('input'); color.type = 'color'; color.value = g.color;
-            const name = document.createElement('input'); name.type = 'text'; name.className = 'niyat-group-name'; name.value = g.name;
-            const del = document.createElement('button'); del.className = 'niyat-group-del'; del.textContent = '✕'; del.title = 'Delete group';
-            head.append(color, name, del);
+        const keyBox = $('.niyat-key');
+        keyBox.value = cfg.apiKey || '';
+        keyBox.addEventListener('change', () => {
+            cfg.apiKey = keyBox.value.trim();
+            failedAt.clear();
+            saveCfg();
+        });
+        $('.niyat-test').addEventListener('click', async () => {
+            cfg.apiKey = keyBox.value.trim();
+            saveCfg();
+            const probe = pageGalleryId() ||
+                idOfCard(document.querySelector(CARD) || document.createElement('div'));
+            if (!probe) { setStatus('Open a listing or a gallery, then test.'); return; }
+            setStatus('Testing…');
+            const tags = await fetchTags(probe);
+            setStatus(tags ? `Key works — read ${tags.length} tags.` : (apiTrouble || 'No tags came back.'));
+        });
 
-            const tagbox = document.createElement('div'); tagbox.className = 'niyat-group-tags';
-            if (!g.tags.length) tagbox.innerHTML = '<span class="niyat-empty">no tags — add from the search above</span>';
-            else g.tags.forEach(tag => {
-                const chip = document.createElement('span'); chip.className = 'niyat-editchip'; chip.style.background = g.color;
-                const s = document.createElement('span'); s.textContent = tag;
-                const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Remove';
-                x.onclick = () => { const i = g.tags.indexOf(tag); if (i > -1) g.tags.splice(i, 1); commit(); renderGroups(); refreshGallery(); };
-                chip.append(s, x); tagbox.appendChild(chip);
-            });
+        $('.niyat-clear').addEventListener('click', () => {
+            cache = {};
+            saveCache();
+            failedAt.clear();
+            paint();
+            setStatus('Tag cache cleared.');
+        });
 
-            color.oninput = () => { g.color = color.value; commit(); renderGroups(); refreshGallery(); };
-            name.oninput = () => { g.name = name.value; saveCfg(); renderTarget(); };
-            del.onclick = () => { if (confirm('Delete group "' + g.name + '"? Its tags are removed.')) { const i = cfg.groups.indexOf(g); if (i > -1) cfg.groups.splice(i, 1); commit(); renderGroups(); refreshGallery(); } };
-            wrap.append(head, tagbox);
-            return wrap;
+        const search = $('.niyat-search');
+        let searchTimer = null;
+        search.addEventListener('input', () => {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => runSearch(search.value.trim()), 200);
+        });
+
+        async function runSearch(prefix) {
+            const box = $('.niyat-results');
+            if (prefix.length < 2) { box.textContent = ''; return; }
+            let list = [];
+            try {
+                const r = await fetch(`${API}/tags?filter[prefix]=${encodeURIComponent(prefix)}`,
+                                      { headers: { Accept: 'application/vnd.api+json' } });
+                const j = await r.json();
+                list = (j.data || []).map(t => ({
+                    label: (t.attributes.namespace ? t.attributes.namespace + ':' : '') + t.attributes.name,
+                    count: t.attributes.count,
+                }));
+            } catch (e) {
+                box.textContent = 'Tag search failed.';
+                return;
+            }
+            box.textContent = '';
+            if (!list.length) { box.textContent = 'Nothing matches.'; return; }
+            for (const item of list) {
+                const row = document.createElement('div');
+                row.className = 'niyat-result';
+                row.innerHTML = `<span class="niyat-ns">${item.label.split(':')[0]}</span>`;
+                row.appendChild(document.createTextNode(
+                    ' ' + item.label + (item.count != null ? `  (${item.count})` : '')));
+                const add = document.createElement('button');
+                add.type = 'button';
+                add.textContent = '＋';
+                add.addEventListener('click', () => {
+                    const dest = $('.niyat-dest').value;
+                    if (!dest) { setStatus('Make a group first.'); return; }
+                    toggleTagInGroup(dest, item.label.toLowerCase());
+                });
+                row.appendChild(add);
+                box.appendChild(row);
+            }
+        }
+
+        function setStatus(msg) {
+            $('.niyat-status').textContent = msg || '';
         }
 
         function renderGroups() {
-            for (const [sel, kind] of [['.niyat-higroups', 'hi'], ['.niyat-warngroups', 'warn']]) {
-                const box = $(sel); box.innerHTML = '';
-                const gs = cfg.groups.filter(g => g.kind === kind);
-                if (!gs.length) { box.innerHTML = '<div class="niyat-empty">no groups yet</div>'; continue; }
-                gs.forEach(g => box.appendChild(groupBox(g)));
-            }
-            renderTarget();
-        }
+            const host = $('.niyat-groups');
+            host.textContent = '';
+            for (const kind of ['highlight', 'warn']) {
+                const h = document.createElement('h4');
+                h.textContent = kind === 'warn' ? 'Warn groups' : 'Highlight groups';
+                host.appendChild(h);
 
-        function addGroup(kind) {
-            const gs = cfg.groups.filter(g => g.kind === kind);
-            const palette = kind === 'warn' ? WARN_PALETTE : HI_PALETTE;
-            cfg.groups.push({ id: newId(), kind, name: (kind === 'warn' ? 'Warn ' : 'Highlight ') + (gs.length + 1), color: palette[gs.length % palette.length], tags: [] });
-            commit(); renderGroups();
-        }
+                for (const g of cfg.groups.filter(x => x.kind === kind)) {
+                    const row = document.createElement('div');
+                    row.className = 'niyat-group';
 
-        function addTagToTarget(tag) {
-            tag = norm(tag); if (!tag) return;
-            const g = cfg.groups.find(x => x.id === target.value);
-            if (!g) { status.textContent = 'add a group first'; return; }
-            if (!g.tags.includes(tag)) g.tags.push(tag);
-            commit(); renderGroups(); refreshGallery();
-            status.textContent = 'added “' + tag + '” to ' + g.name;
-        }
+                    const sw = document.createElement('input');
+                    sw.type = 'color';
+                    sw.value = g.color;
+                    sw.addEventListener('change', () => { g.color = sw.value; saveCfg(); });
 
-        function renderRows(rows) {
-            rows.forEach(t => {
-                const hasNs = t.includes(':');
-                const ns = hasNs ? t.slice(0, t.indexOf(':')) : 'any';
-                const name = hasNs ? t.slice(t.indexOf(':') + 1) : t;
-                const row = document.createElement('div'); row.className = 'niyat-result';
-                const badge = document.createElement('span'); badge.className = 'niyat-nsbadge'; badge.textContent = ns; badge.style.background = NS_COLORS[ns] || NS_COLORS._default;
-                const label = document.createElement('span'); label.className = 'niyat-restag'; label.textContent = name;
-                const left = document.createElement('span'); left.className = 'niyat-resleft'; left.append(badge, label);
-                const add = document.createElement('button'); add.className = 'niyat-addbtn'; add.textContent = '+'; add.title = 'Add to selected group';
-                add.onclick = () => addTagToTarget(t);
-                row.append(left, add);
-                results.appendChild(row);
-            });
-        }
+                    const name = document.createElement('input');
+                    name.type = 'text';
+                    name.value = g.name;
+                    name.className = 'niyat-gname';
+                    name.addEventListener('change', () => { g.name = name.value; saveCfg(); });
 
-        async function renderResults() {
-            const q = norm(search.value);
-            results.innerHTML = '';
-            if (!q) return;
-            if (!vocab) { status.textContent = 'loading tags…'; vocab = await getVocab(); status.textContent = ''; }
+                    const del = document.createElement('button');
+                    del.type = 'button';
+                    del.textContent = '✕';
+                    del.title = 'Delete this group';
+                    del.addEventListener('click', () => {
+                        cfg.groups = cfg.groups.filter(x => x.id !== g.id);
+                        saveCfg();
+                        renderGroups();
+                        fillDest();
+                    });
 
-            if (q.includes(':')) {
-                const pref = [], sub = [];
-                for (const t of vocab) { if (t.startsWith(q)) pref.push(t); else if (t.includes(q)) sub.push(t); }
-                let rows = [...pref, ...sub];
-                if (!rows.includes(q)) rows = [q, ...rows];
-                return renderRows(rows.slice(0, 50));
-            }
+                    const tags = document.createElement('div');
+                    tags.className = 'niyat-gtags';
+                    for (const t of g.tags || []) {
+                        const chip = document.createElement('span');
+                        chip.className = 'niyat-chip niyat-chip-sm';
+                        chip.style.background = g.color;
+                        chip.textContent = t;
+                        chip.title = 'Remove';
+                        chip.addEventListener('click', () => {
+                            toggleTagInGroup(g.id, String(t).toLowerCase());
+                            renderGroups();
+                        });
+                        tags.appendChild(chip);
+                    }
 
-            const namePref = [], nameSub = [], nameSeen = new Set();
-            for (const t of vocab) {
-                const name = t.slice(t.indexOf(':') + 1);
-                if (nameSeen.has(name)) continue;
-                if (name.startsWith(q)) { namePref.push(name); nameSeen.add(name); }
-                else if (name.includes(q)) { nameSub.push(name); nameSeen.add(name); }
-            }
-            namePref.sort(); nameSub.sort();
-            const names = [...namePref, ...nameSub].slice(0, 15);
-
-            const rows = [], seen = new Set();
-            if (names.length) {
-                const byName = {};
-                for (const t of vocab) { const nm = t.slice(t.indexOf(':') + 1); (byName[nm] || (byName[nm] = [])).push(t); }
-                for (const name of names) {
-                    if (!seen.has(name)) { seen.add(name); rows.push(name); }
-                    for (const t of (byName[name] || []).sort()) if (!seen.has(t)) { seen.add(t); rows.push(t); }
+                    row.append(sw, name, del, tags);
+                    host.appendChild(row);
                 }
-            } else {
-                for (const v of [q, ...SYNTH_NS.map(ns => ns + ':' + q)]) if (!seen.has(v)) { seen.add(v); rows.push(v); }
+
+                const add = document.createElement('button');
+                add.type = 'button';
+                add.className = 'niyat-addgroup';
+                add.textContent = '+ Add group';
+                add.addEventListener('click', () => {
+                    cfg.groups.push({
+                        id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                        kind,
+                        name: (kind === 'warn' ? 'Warn ' : 'Highlight ') +
+                              (cfg.groups.filter(x => x.kind === kind).length + 1),
+                        color: PALETTE[cfg.groups.length % PALETTE.length],
+                        tags: [],
+                    });
+                    saveCfg();
+                    renderGroups();
+                    fillDest();
+                });
+                host.appendChild(add);
             }
-            renderRows(rows.slice(0, 60));
         }
 
-        visfirst.onchange = () => { cfg.visibleFirst = visfirst.checked; saveCfg(); };
-        nsprefix.onchange = () => { cfg.showNsPrefix = nsprefix.checked; commit(); };
-        search.oninput = renderResults;
-        search.onkeydown = e => { if (e.key === 'Enter') { addTagToTarget(search.value); search.value = ''; renderResults(); } };
-        $('.niyat-addhi').onclick = () => addGroup('hi');
-        $('.niyat-addwarn').onclick = () => addGroup('warn');
-        $('.niyat-clearcache').onclick = () => { cache = {}; for (const k in failAt) delete failAt[k]; saveCache(); status.textContent = 'cache cleared'; applyToCards(); };
-        const closeModal = () => { overlay.remove(); modalRefresh = null; };
-        $('.niyat-close').onclick = closeModal;
-        overlay.onclick = e => { if (e.target === overlay) closeModal(); };
+        function fillDest() {
+            const sel = $('.niyat-dest');
+            const keep = sel.value;
+            sel.textContent = '';
+            for (const g of cfg.groups) {
+                const o = document.createElement('option');
+                o.value = g.id;
+                o.textContent = g.name;
+                sel.appendChild(o);
+            }
+            if (keep) sel.value = keep;
+        }
 
+        modalRefresh = () => { renderGroups(); fillDest(); };
         renderGroups();
-        modalRefresh = renderGroups; // on-page ＋ edits refresh the group boxes
+        fillDest();
+
+        if (!cfg.apiKey) {
+            setStatus('No API key set — only galleries you have opened will be tagged.');
+        }
     }
 
     /*───────────────────────────────────────────────────────────────────────╗
-    │  Gear button + styles                                                    │
+    │  The button that opens it                                                │
     ╚───────────────────────────────────────────────────────────────────────*/
-    gear = document.createElement('button');
-    gear.className = 'niyat-gear';
-    gear.textContent = '🏷';
-    gear.title = 'NiyaTags settings';
-    gear.onclick = openSettings;
-    document.body.appendChild(gear);
+    function mountButton() {
+        if (document.querySelector('.niyat-open')) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'niyat-open';
+        btn.textContent = '\u{1F3F7}';
+        btn.title = 'NiyaTags settings';
+        btn.addEventListener('click', openSettings);
+
+        // On a gallery page, sit next to Favorite; elsewhere, float.
+        const fav = [...document.querySelectorAll('button')]
+            .find(b => /^favorite$/i.test(b.textContent.trim()));
+        if (pageGalleryId() && fav && fav.parentElement) {
+            btn.classList.add('niyat-open-inline');
+            fav.parentElement.appendChild(btn);
+        } else {
+            document.body.appendChild(btn);
+        }
+    }
+
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  Styles                                                                  │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    function rgba(hex, a) {
+        const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
+        if (!m) return hex;
+        return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${a})`;
+    }
 
     const style = document.createElement('style');
     style.textContent = `
-        .niya-tags-ring { position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:1; }
-        .niya-tags-chips { position:absolute; bottom:0; left:0; right:0; z-index:3; display:flex; flex-wrap:wrap; gap:3px;
-            padding:4px; pointer-events:none; background:linear-gradient(transparent, rgba(0,0,0,.55)); }
-        .niya-tag-chip { font:600 10px/1.2 system-ui,sans-serif; color:#fff; padding:2px 5px; border-radius:3px;
-            white-space:nowrap; text-shadow:0 1px 1px rgba(0,0,0,.4); }
-
-        /* /g/ tag control */
-        .niyat-g-ctl { display:inline-flex; align-items:stretch; margin-left:4px; }
-        .niyat-g-btn { display:flex; align-items:center; padding:0 7px; cursor:pointer; font-weight:800; line-height:1;
-            color:#8aa; opacity:.6; user-select:none; border-radius:3px; }
-        .niyat-g-btn:hover { opacity:1; }
-        .niyat-g-btn.active { color:#fff; opacity:1; }
-
-        /* group menu */
-        .niyat-gmenu { position:fixed; z-index:2147483002; background:#1f2230; border:1px solid #3a3f52; border-radius:8px;
-            box-shadow:0 8px 24px rgba(0,0,0,.5); padding:4px; min-width:180px; font:12px/1.3 system-ui,sans-serif; color:#eee; }
-        .niyat-gmenu-row { display:flex; align-items:center; gap:8px; padding:5px 8px; border-radius:5px; cursor:pointer; }
-        .niyat-gmenu-row:hover { background:#2a2e40; }
-        .niyat-gmenu-row.active { background:rgba(255,255,255,.06); }
-        .niyat-gmenu-dot { width:12px; height:12px; border-radius:50%; flex:none; }
-        .niyat-gmenu-name { flex:1; white-space:nowrap; }
-        .niyat-gmenu-check { color:#5fd67a; font-weight:700; }
-        .niyat-gmenu-empty { padding:8px; color:#889; font-style:italic; }
-
-        /* gear (above the site's own Filters button) */
-        .niyat-gear { position:fixed; right:14px; bottom:70px; z-index:2147483000; width:40px; height:40px;
-            border:none; border-radius:50%; background:rgba(30,30,40,.85); color:#fff; font-size:18px; cursor:pointer;
-            box-shadow:0 2px 8px rgba(0,0,0,.4); }
-        .niyat-gear:hover { background:rgba(50,50,70,.95); }
-
-        /* modal */
-        .niyat-overlay { position:fixed; inset:0; z-index:2147483001; background:rgba(0,0,0,.55);
-            display:flex; align-items:center; justify-content:center; font:13px/1.4 system-ui,sans-serif; color:#eee; }
-        .niyat-panel { width:660px; max-width:94vw; max-height:88vh; overflow:auto; background:#1f2230; border:1px solid #3a3f52;
-            border-radius:10px; box-shadow:0 10px 40px rgba(0,0,0,.5); }
-        .niyat-head { display:flex; justify-content:space-between; align-items:center; padding:12px 16px;
-            border-bottom:1px solid #3a3f52; font-weight:700; font-size:15px; }
-        .niyat-close { background:none; border:none; color:#aaa; font-size:16px; cursor:pointer; }
-        .niyat-body { padding:14px 16px; }
-        .niyat-row { display:flex; align-items:center; gap:8px; }
-        .niyat-hint { color:#9aa; font-size:11px; margin:4px 0 12px; }
-        .niyat-opt { font-size:12px; margin:4px 0; }
-        .niyat-opthint { color:#889; font-size:11px; }
-        .niyat-opthint code { background:#171923; padding:0 3px; border-radius:3px; }
-        .niyat-addrow { display:flex; gap:8px; align-items:center; }
-        .niyat-search { flex:1; min-width:0; box-sizing:border-box; padding:7px 9px; border-radius:6px; border:1px solid #3a3f52; background:#171923; color:#eee; }
-        .niyat-targetlabel { flex:none; color:#9aa; font-size:11px; display:flex; align-items:center; gap:5px; }
-        .niyat-target { max-width:170px; background:#171923; color:#eee; border:1px solid #3a3f52; border-radius:6px; padding:6px; }
-        .niyat-results { max-height:200px; overflow:auto; margin-top:6px; }
-        .niyat-result { display:flex; justify-content:space-between; align-items:center; padding:4px 6px; border-radius:5px; }
-        .niyat-result:hover { background:#2a2e40; }
-        .niyat-resleft { display:flex; align-items:center; gap:8px; min-width:0; }
-        .niyat-restag { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        .niyat-nsbadge { flex:none; font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.03em;
-            color:#fff; padding:2px 5px; border-radius:3px; min-width:38px; text-align:center; }
-        .niyat-addbtn { flex:none; font-size:14px; font-weight:800; padding:1px 11px; border-radius:4px; border:1px solid #3a3f52;
-            background:#2a2e40; color:#eee; cursor:pointer; }
-        .niyat-addbtn:hover { background:#3a4a6a; }
-        .niyat-section { margin-top:16px; }
-        .niyat-sechead { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
-        .niyat-sechead h4 { margin:0; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:#ccd; }
-        .niyat-sechead button, .niyat-foot button { font-size:12px; padding:4px 11px; border-radius:5px; border:1px solid #3a3f52;
-            background:#2a2e40; color:#eee; cursor:pointer; }
-        .niyat-sechead button:hover, .niyat-foot button:hover { background:#3a4a6a; }
-        .niyat-group { border:1px solid #3a3f52; border-radius:8px; padding:8px; margin-bottom:8px; }
-        .niyat-group-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
-        .niyat-group-head input[type=color] { width:28px; height:24px; border:none; background:none; cursor:pointer; flex:none; padding:0; }
-        .niyat-group-name { flex:1; min-width:0; background:#171923; color:#eee; border:1px solid #3a3f52; border-radius:5px; padding:4px 8px; }
-        .niyat-group-del { flex:none; background:none; border:none; color:#c66; font-size:13px; cursor:pointer; }
-        .niyat-group-tags { display:flex; flex-wrap:wrap; gap:5px; }
-        .niyat-empty { color:#778; font-style:italic; }
-        .niyat-editchip { display:inline-flex; align-items:center; gap:5px; color:#fff; padding:2px 4px 2px 7px; border-radius:4px; font-size:11px; font-weight:600; }
-        .niyat-editchip button { background:rgba(0,0,0,.25); border:none; color:#fff; cursor:pointer; border-radius:3px; line-height:1; padding:1px 4px; }
-        .niyat-foot { display:flex; align-items:center; gap:12px; padding:10px 16px; border-top:1px solid #3a3f52; }
-        .niyat-status { color:#9aa; font-size:11px; }
+        .niyat-ring {
+            position: absolute; inset: 0;
+            border-radius: inherit; pointer-events: none; z-index: 1;
+        }
+        .niyat-chips {
+            position: absolute; left: 0; right: 0; bottom: 0;
+            display: flex; flex-wrap: wrap; gap: 2px;
+            padding: 3px; z-index: 3; pointer-events: none;
+            background: linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0));
+        }
+        .niyat-chip {
+            padding: 1px 5px; border-radius: 3px;
+            font: 700 10px/1.4 system-ui, sans-serif; color: #111;
+            white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+        }
+        .niyat-chip-sm { cursor: pointer; pointer-events: auto; }
+        .niyat-add {
+            margin-left: 2px; cursor: pointer;
+            background: none; border: 0; font: 700 12px/1 system-ui, sans-serif;
+            color: inherit; opacity: 0.75;
+        }
+        .niyat-add:hover { opacity: 1; }
+        .niyat-menu {
+            position: absolute; z-index: 100000; min-width: 180px;
+            background: #1b1b1f; color: #eee; border: 1px solid #3a3a42;
+            border-radius: 6px; padding: 4px; box-shadow: 0 8px 28px rgba(0,0,0,0.5);
+        }
+        .niyat-menu-row {
+            display: flex; align-items: center; gap: 6px; width: 100%;
+            background: none; border: 0; color: inherit; cursor: pointer;
+            padding: 5px 8px; border-radius: 4px; font: 500 13px/1.2 system-ui, sans-serif;
+            text-align: left;
+        }
+        .niyat-menu-row:hover { background: #2c2c33; }
+        .niyat-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+        .niyat-open {
+            position: fixed; right: 16px; bottom: 72px; z-index: 99998;
+            width: 40px; height: 40px; border-radius: 50%; cursor: pointer;
+            border: 1px solid #3a3a42; background: #1b1b1f; color: #eee; font-size: 18px;
+        }
+        .niyat-open-inline {
+            position: static; width: auto; height: auto; border-radius: 6px;
+            padding: 6px 10px; margin-left: 6px;
+        }
+        .niyat-overlay {
+            position: fixed; inset: 0; z-index: 99999;
+            background: rgba(0,0,0,0.55); display: flex;
+            align-items: center; justify-content: center;
+        }
+        .niyat-win {
+            width: min(680px, 94vw); max-height: 88vh; display: flex; flex-direction: column;
+            background: #17171b; color: #e8e8ea; border: 1px solid #3a3a42;
+            border-radius: 10px; font: 400 14px/1.45 system-ui, sans-serif;
+        }
+        .niyat-head, .niyat-foot {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 10px 14px; border-bottom: 1px solid #2a2a31;
+        }
+        .niyat-foot { border-bottom: 0; border-top: 1px solid #2a2a31; }
+        .niyat-x { background: none; border: 0; color: inherit; cursor: pointer; font-size: 15px; }
+        .niyat-status { padding: 0 14px; color: #ffcc77; font-size: 12px; min-height: 16px; }
+        .niyat-body { overflow: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 16px; }
+        .niyat-sec h4 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; color: #9a9aa5; }
+        .niyat-hint { margin: 0 0 8px; font-size: 12px; color: #9a9aa5; }
+        .niyat-hint a { color: #6cb6ff; }
+        .niyat-opt { display: block; margin: 3px 0; }
+        .niyat-row { display: flex; gap: 6px; }
+        .niyat-row input[type=text], .niyat-row input[type=password] {
+            flex: 1; min-width: 0; padding: 6px 8px; border-radius: 5px;
+            border: 1px solid #3a3a42; background: #101014; color: inherit;
+        }
+        .niyat-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+        .niyat-gname { padding: 4px 6px; border-radius: 5px; border: 1px solid #3a3a42;
+                       background: #101014; color: inherit; width: 150px; }
+        .niyat-gtags { display: flex; flex-wrap: wrap; gap: 3px; flex-basis: 100%; }
+        .niyat-addgroup { background: none; border: 1px dashed #4a4a55; color: #bbb;
+                          border-radius: 5px; padding: 4px 8px; cursor: pointer; margin: 4px 0 10px; }
+        .niyat-result { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 13px; }
+        .niyat-result button { margin-left: auto; background: none; border: 0; color: inherit;
+                               cursor: pointer; font-size: 15px; }
+        .niyat-ns { font-size: 10px; text-transform: uppercase; color: #9a9aa5;
+                    border: 1px solid #3a3a42; border-radius: 3px; padding: 0 4px; }
+        .niyat-group button, .niyat-foot button {
+            background: none; border: 1px solid #3a3a42; color: inherit;
+            border-radius: 5px; padding: 4px 8px; cursor: pointer;
+        }
+        .niyat-row button { background: none; border: 1px solid #3a3a42; color: inherit;
+                            border-radius: 5px; padding: 4px 10px; cursor: pointer; }
     `;
-    document.head.appendChild(style);
+    (document.head || document.documentElement).appendChild(style);
 
     /*───────────────────────────────────────────────────────────────────────╗
-    │  Cross-tab sync + SPA keep-up                                            │
+    │  Cross-tab sync                                                          │
     ╚───────────────────────────────────────────────────────────────────────*/
     if (typeof GM_addValueChangeListener === 'function') {
-        GM_addValueChangeListener(CFG_KEY, (name, oldV, newV, remote) => {
-            if (!remote) return;
-            cfg = loadCfg();
-            applyToCards();
-            if (isGalleryPage()) decorateGalleryTags();
+        GM_addValueChangeListener(CFG_KEY, (n, o, v) => {
+            cfg = Object.assign({}, DEFAULT_CFG, v || {});
+            cfg.opts = Object.assign({}, DEFAULT_CFG.opts, cfg.opts || {});
+            rebuildIndex();
+            paint();
+            decorateGalleryTags();
         });
+        GM_addValueChangeListener(CACHE_KEY, (n, o, v) => { cache = v || {}; paint(); });
     }
+
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  Run                                                                     │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    harvestGalleryPage();
+    mountButton();
+    decorateGalleryTags();
+    paint();
 
     let pending = null;
-    function scheduleApply() {
+    const main = document.querySelector('main') || document.body;
+    new MutationObserver(() => {
         if (pending) return;
-        pending = setTimeout(() => { pending = null; applyToCards(); }, 200);
-    }
-    new MutationObserver(scheduleApply).observe(document.documentElement, { childList: true, subtree: true });
+        pending = setTimeout(() => {
+            pending = null;
+            mountButton();
+            decorateGalleryTags();
+            paint();
+        }, 250);
+    }).observe(main, { childList: true, subtree: true });
 
-    let lastPath = location.pathname;
-    setInterval(() => { if (location.pathname !== lastPath) { lastPath = location.pathname; applyToCards(); } }, 1200);
-
-    applyToCards();
+    // Scrolling changes what's on screen, which changes what to look up first.
+    addEventListener('scroll', () => { if (queue.length) pump(); }, { passive: true });
 })();
