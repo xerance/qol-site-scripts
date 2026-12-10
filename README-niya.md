@@ -1,6 +1,6 @@
 # NiyaVisited
 
-**Current version: 4.2.0**
+**Current version: 4.3.0**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
@@ -9,15 +9,15 @@ listing the new addresses, and `shupogaki.moe` is gone.
 
 It does four things:
 
-1. **Marks galleries you've already opened** — a blue ring while there is still
-   something left in it, the old blue wash once you have read the whole thing.
+1. **Marks galleries you've already opened** — a violet ring while there is still
+   something left in it; once you have read the whole thing the cover goes grey.
 2. **Shows when you opened it** — `👁 3h`, `👁 2d`, in blue.
 3. **Shows how far you read**, when Koakuma knows — `📖 14/71` part way, `✓ 71`
    finished, in green rather than blue because it is a fact from your account rather
    than an inference from your clicks. This is a **second badge**, not a replacement:
    the two answer different questions (see below).
 4. **Flags a gallery that changed since you looked** — it keeps its full colour, gets an
-   orange ring and reads `⬆ NEW` in place of the blue badge, however much of it you had
+   orange ring and reads `⬆ NEW` in place of the violet badge, however much of it you had
    already read.
 
 It works on every surface where cards are listed: the homepage rows, `/browse`, search,
@@ -75,19 +75,32 @@ Turn the split off (**Settings → Show visited and read as separate badges**) a
 
 ## Three things a cover can be
 
-Since 4.2 the cover itself says whether you are done, so you can tell at a glance without
-reading the pills:
+The cover itself says whether you are done, so you can tell at a glance without reading
+the pills:
 
 | cover | means |
 |---|---|
-| **blue ring** | you have opened it, and there is still something left in it — part way through counts |
-| **blue wash** | finished: every page read, nothing to come back for |
+| **violet ring** | you have opened it, and there is still something left in it — part way through counts |
+| **greyed out** | finished: every page read, nothing to come back for |
 | **orange ring** | changed since you looked, whatever you had read of it |
 
-Before 4.2 the wash went on everything you had opened, which made a gallery you abandoned
-on page 3 look exactly as spent as one you read to the end. Now only *finished* fades
-back; anything unfinished is ringed, which draws the eye rather than dulling it. An
-updated gallery is never washed out — new pages are the whole point of flagging it.
+Two things about why it looks like that.
+
+**Violet, not blue.** Koakuma's own accent is `rgb(47, 116, 208)` — its links, its
+followed-tag chips and the read-progress bar on a cover are all that blue, so a blue mark
+of ours has to be picked out from the site's own signals. Nothing on the site is violet.
+
+**Grey, not a tint.** Up to 4.2 a finished cover got a 22% blue wash, which shifts the
+hue but leaves the art at full saturation — "faintly stained" rather than "done". 4.3
+drains the colour instead (`grayscale(1) brightness(0.45)`), cover and the text under it
+together, because a grey cover over a bright title still reads as half untouched. In a
+grid of cover art colour is the loudest channel there is, and taking it away from what
+you have finished does more for the ones you haven't than any outline could. Hover brings
+a card back to full colour.
+
+Only *finished* fades: a gallery you abandoned on page 3 is ringed, not greyed, because
+that is one you may well go back to. An updated gallery is never greyed however much of
+it you had read — new pages are the whole point of flagging it.
 
 Both marks have their own switch, so you can keep the pills and drop either one.
 
@@ -98,12 +111,14 @@ Four switches, all on by default:
 
 - **Show visited and read as separate badges** — off gives one badge, as above.
 - **Flag a gallery that changed since you looked** — the `⬆ NEW` check.
-- **Ring a gallery you have opened** — the blue outline on anything unfinished.
-- **Tint out a gallery you have finished** — the blue wash on anything read end to end.
+- **Ring a gallery you have opened** — the violet outline on anything unfinished.
+- **Grey out a gallery you have finished** — on anything read end to end.
 
 The orange ring on an updated card stays whatever those two are set to; that one is news,
-not history. If you had turned the old single **tint** switch off, that answer carries
-over to *Tint out a gallery you have finished*, and the ring starts on.
+not history. This switch has had three names — v1's **tint** covered every visited card,
+v2's **tint out** narrowed it to the finished ones, v3 greys them — and each time the
+answer is carried forward rather than reset, because it has always been the same
+question: should a gallery you are done with fade back?
 
 Below them is a legend with the real badges in their real colours, and a line saying how
 many galleries the site has a reading record for. The footer has **Re-read the site's
@@ -166,8 +181,9 @@ with a timestamp badge in the corner of the cover.
 Behaviour is in the settings window; the colours are at the top of the script:
 
 ```js
-const HIGHLIGHT   = 'rgba(2, 129, 255, 0.22)';   // tint over visited covers
-const BADGE_BG    = 'rgba(2, 129, 255, 0.88)';   // "you opened this" pill
+const VISIT_BG    = 'rgba(179, 108, 255, 0.92)'; // "you opened this" pill and ring
+const DONE_FILTER = 'grayscale(1) brightness(0.45)'; // a finished cover
+const DONE_FADE   = '0.45';                      // and the text under it
 const BADGE_FG    = '#ffffff';                   // text colour of the pills
 const UPDATE_BG   = 'rgba(255, 140, 0, 0.95)';   // the "updated" ring and badge
 const READ_BG     = 'rgba(32, 168, 96, 0.92)';   // "the site says you read it"

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.2.0
+// @version      4.3.0
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -23,8 +23,14 @@
     │  Settings — colours here, behaviour in the settings window (the 👁       │
     │  button, bottom right).                                                  │
     ╚───────────────────────────────────────────────────────────────────────*/
-    const HIGHLIGHT   = 'rgba(2, 129, 255, 0.22)';   // tint drawn over visited covers
-    const BADGE_BG    = 'rgba(2, 129, 255, 0.88)';   // "you opened this" pill
+    // Violet, not blue. Koakuma's own accent is rgb(47, 116, 208) — its links,
+    // its followed-tag chips and the read-progress bar on a cover are all that
+    // blue, so a blue mark of ours has to be picked out from the site's own
+    // signals. Nothing on the site is violet, so nothing else can be mistaken
+    // for "you have been here".
+    const VISIT_BG    = 'rgba(179, 108, 255, 0.92)'; // "you opened this" pill and ring
+    const DONE_FILTER = 'grayscale(1) brightness(0.45)'; // a finished cover
+    const DONE_FADE   = '0.45';                      // and the text under it
     const BADGE_FG    = '#ffffff';                   // text color of the pills
     const UPDATE_BG   = 'rgba(255, 140, 0, 0.95)';   // the "updated" ring and badge
     const READ_BG     = 'rgba(32, 168, 96, 0.92)';   // "the site says you read it"
@@ -49,25 +55,31 @@
     │    thing, so this is only about how loud it is.                           │
     ╚───────────────────────────────────────────────────────────────────────*/
     const DEFAULT_CFG = { v: 2, splitBadges: true, trackUpdates: true,
-                          ringVisited: true, tintFinished: true };
+                          ringVisited: true, fadeFinished: true };
 
     function normalizeCfg(raw) {
         const out = Object.assign({}, DEFAULT_CFG,
             (raw && typeof raw === 'object') ? raw : {});
         // Every option is on unless it was deliberately turned off, so a config
         // written by an older version simply gains the new ones switched on.
-        // v1 had a single "tint" switch, when the wash was what every visited
-        // card got. The wash now means finished, so that is where the old
-        // answer belongs; the ring it leaves behind is new and starts on.
-        if (typeof out.tint === 'boolean' && raw && raw.tintFinished === undefined) {
-            out.tintFinished = out.tint;
+        // One switch, three names. v1's "tint" covered every visited card;
+        // v2's "tintFinished" narrowed it to the finished ones; v3 greys them
+        // out instead of washing them. Each time it is the same question —
+        // should a gallery you are done with fade back? — so the answer is
+        // carried forward rather than reset.
+        const was = raw && typeof raw === 'object'
+            ? (raw.tintFinished !== undefined ? raw.tintFinished : raw.tint)
+            : undefined;
+        if (typeof was === 'boolean' && (!raw || raw.fadeFinished === undefined)) {
+            out.fadeFinished = was;
         }
         delete out.tint;
-        out.v = 2;
+        delete out.tintFinished;
+        out.v = 3;
         out.splitBadges   = out.splitBadges   !== false;
         out.trackUpdates  = out.trackUpdates  !== false;
         out.ringVisited   = out.ringVisited   !== false;
-        out.tintFinished  = out.tintFinished  !== false;
+        out.fadeFinished  = out.fadeFinished  !== false;
         return out;
     }
 
@@ -78,7 +90,7 @@
     function applyCfg() {
         const root = document.documentElement;
         root.classList.toggle('niya-no-ring', !cfg.ringVisited);
-        root.classList.toggle('niya-no-tint', !cfg.tintFinished);
+        root.classList.toggle('niya-no-fade', !cfg.fadeFinished);
     }
 
     function saveCfg() {
@@ -599,10 +611,12 @@
         trackUpdates: ['Flag a gallery that changed since you looked',
             'Compares the date on the card against the one it had when you opened it.'],
         ringVisited: ['Ring a gallery you have opened',
-            'A blue outline on the cover, until you have read the whole thing.'],
-        tintFinished: ['Tint out a gallery you have finished',
-            'The blue wash, so what you are done with drops back. One that has ' +
-            'changed since keeps its orange ring instead.'],
+            'A violet outline on the cover, until you have read the whole ' +
+            'thing. Violet because every blue thing on a card is the site\u2019s own.'],
+        fadeFinished: ['Grey out a gallery you have finished',
+            'Colour drained from the cover and the text under it, so what you ' +
+            'are done with drops out of the way. Hover to see it properly. One ' +
+            'that has changed since stays bright.'],
     };
 
     function openSettings() {
@@ -730,11 +744,26 @@
         /* Opened, and still worth going back to: a ring, which draws the eye
            instead of dulling the cover. Part way through counts as this. */
         article.niya-visited:not(.niya-done):not(.niya-updated) figure::after {
-            box-shadow: inset 0 0 0 2px ${BADGE_BG};
+            box-shadow: inset 0 0 0 2px ${VISIT_BG};
         }
-        /* Finished: the wash, so it settles into the background. */
-        article.niya-done:not(.niya-updated) figure::after {
-            background: ${HIGHLIGHT};
+        /* Finished: the colour goes. In a grid of cover art colour is the
+           loudest channel there is, so draining it from what you are done with
+           does more than any outline could do to what you are not — and it is
+           the whole card, because a greyed cover over a bright title still
+           reads as half untouched. Hover brings it back. */
+        html:not(.niya-no-fade) article.niya-done:not(.niya-updated) > figure img {
+            filter: ${DONE_FILTER};
+            transition: filter 0.15s ease;
+        }
+        html:not(.niya-no-fade) article.niya-done:not(.niya-updated) > :not(figure) {
+            opacity: ${DONE_FADE};
+            transition: opacity 0.15s ease;
+        }
+        html:not(.niya-no-fade) article.niya-done:not(.niya-updated):hover > figure img {
+            filter: none;
+        }
+        html:not(.niya-no-fade) article.niya-done:not(.niya-updated):hover > :not(figure) {
+            opacity: 1;
         }
         /* An updated gallery is news, not history — however much of it you had
            read, it is ringed rather than washed out. */
@@ -747,9 +776,7 @@
         html.niya-no-ring article.niya-visited:not(.niya-done):not(.niya-updated) figure::after {
             box-shadow: none;
         }
-        html.niya-no-tint article.niya-done:not(.niya-updated) figure::after {
-            background: none;
-        }
+
         .niya-layer {
             position: absolute;
             inset: 0;
@@ -771,7 +798,7 @@
         .niya-badge {
             padding: 3px 6px;
             border-radius: 4px;
-            background: ${BADGE_BG};
+            background: ${VISIT_BG};
             color: ${BADGE_FG};
             font: 600 11px/1 system-ui, sans-serif;
             white-space: nowrap;
