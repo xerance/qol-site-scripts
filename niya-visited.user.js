@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      3.0.1
-// @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. One shared history across both addresses.
+// @version      4.0.0
+// @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Folds in Koakuma's own read history and page progress, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
 // @match        *://koakuma.si/*
@@ -26,7 +26,13 @@
     const BADGE_FG    = '#ffffff';                   // text color of the timestamp pill
     const TRACK_UPDATES = true;                      // flag a gallery whose stamp moved on
     const UPDATE_BG   = 'rgba(255, 140, 0, 0.95)';   // the "updated" ring and badge
+    const READ_BG     = 'rgba(32, 168, 96, 0.92)';   // badge for progress the site knows
     const STORAGE_KEY = 'niya-visited';              // key holding the data
+    const READ_KEY    = 'niya-visited-read';         // cache of the site's read history
+
+    const READ_REFRESH   = 6 * 3600e3; // re-read the site's history a few times a day
+    const READ_PAGE_SIZE = 30;         // the API's own maximum
+    const READ_MAX_PAGES = 40;         // 1200 entries; a stop, not an expectation
 
     /*───────────────────────────────────────────────────────────────────────╗
     │  The site                                                                │
@@ -107,6 +113,80 @@
     let store = loadStore();
 
     /*───────────────────────────────────────────────────────────────────────╗
+    │  The site's own read history                                             │
+    │                                                                          │
+    │  Koakuma records a gallery once you actually READ it, with your place in  │
+    │  it, and `GET /api/v1/me/history` hands that over on nothing but the      │
+    │  session cookie — no API key, no CSRF, 30 entries a page, newest first.    │
+    │                                                                          │
+    │  It is not a replacement for the local history, and this script does not  │
+    │  treat it as one: opening a gallery's page is not reading it, so the site  │
+    │  has no record of the far larger set of galleries you have merely looked   │
+    │  at. What it adds is the two things the local store cannot know —          │
+    │  a gallery you read on another device, and how far through it you got —    │
+    │  and the site itself only ever shows those on /library/history, never on   │
+    │  a listing card.                                                          │
+    │                                                                          │
+    │  So the two are merged: visited is "in either", and the badge prefers the  │
+    │  site's page count when there is one. Nothing is written to your account.  │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    function loadRead() {
+        try { return GM_getValue(READ_KEY, null) || { ts: 0, items: {} }; }
+        catch (e) { return { ts: 0, items: {} }; }
+    }
+
+    function saveRead() {
+        try { GM_setValue(READ_KEY, read); } catch (e) {
+            console.warn('NiyaVisited: could not cache the read history.', e);
+        }
+    }
+
+    let read = loadRead();
+    const readOf = id => (read.items && read.items[id]) || null;
+
+    let readBusy = false;
+    async function refreshRead(force) {
+        if (readBusy) return false;
+        if (!force && Date.now() - (read.ts || 0) < READ_REFRESH) return false;
+        readBusy = true;
+        try {
+            const items = {};
+            for (let page = 1; page <= READ_MAX_PAGES; page++) {
+                const r = await fetch(
+                    `/api/v1/me/history?page[number]=${page}&page[size]=${READ_PAGE_SIZE}`,
+                    { credentials: 'same-origin', headers: { Accept: 'application/vnd.api+json' } });
+                // Signed out, or the endpoint said no: keep whatever we had.
+                if (!r.ok) return false;
+                const body = await r.json();
+                const rows = Array.isArray(body.data) ? body.data : [];
+                for (const row of rows) {
+                    const rel = row.relationships && row.relationships.gallery;
+                    const id = rel && rel.data && String(rel.data.id);
+                    if (!id) continue;
+                    const at = row.attributes || {};
+                    const when = Date.parse(at.viewed_at);
+                    items[id] = {
+                        v: Number.isFinite(when) ? when : Date.now(),
+                        p: typeof at.page === 'number' ? at.page : null,
+                        n: typeof at.pages === 'number' ? at.pages : null,
+                    };
+                }
+                const total = body.meta && body.meta.page && body.meta.page.total;
+                if (!rows.length || (total != null && page * READ_PAGE_SIZE >= total)) break;
+            }
+            read = { ts: Date.now(), items };
+            saveRead();
+            paint();
+            return true;
+        } catch (e) {
+            console.warn('NiyaVisited: could not read the site history.', e);
+            return false;
+        } finally {
+            readBusy = false;
+        }
+    }
+
+    /*───────────────────────────────────────────────────────────────────────╗
     │  Helpers                                                                 │
     ╚───────────────────────────────────────────────────────────────────────*/
 
@@ -158,6 +238,14 @@
         if (!stamp) return false;
         if (entry.u) return stamp !== entry.u;
 
+        // Known only from the site's history: there is no remembered stamp to
+        // compare, so the clock is all there is. No stamp is adopted either —
+        // that belongs to a local visit, and there hasn't been one.
+        if (!entry.local) {
+            const moved = Date.parse(stamp);
+            return Number.isFinite(moved) && moved > entry.t;
+        }
+
         // Visited before this feature existed: fall back to the clock once, then
         // remember the stamp so the comparison is exact from here on.
         const when = Date.parse(stamp);
@@ -206,18 +294,52 @@
             badge.className = 'niya-badge';
             layer.appendChild(badge);
         }
-        const label = updated ? '⬆ NEW' : '\u{1F441} ' + relTime(entry.t);
-        const tip = (updated ? 'Updated since you looked — last viewed ' : 'Last viewed ')
-            + fullTime(entry.t);
+        // The site's page count beats a relative time when there is one: "71/71"
+        // says more than "3d", and nothing else on a listing will tell you.
+        const done = entry.pages != null && entry.page != null && entry.page >= entry.pages;
+        let label, tip;
+        if (updated) {
+            label = '⬆ NEW';
+            tip = 'Updated since you looked — last seen ' + fullTime(entry.t);
+        } else if (done) {
+            label = '\u2713 ' + entry.pages;
+            tip = 'Finished all ' + entry.pages + ' pages — ' + fullTime(entry.t);
+        } else if (entry.page != null && entry.pages != null) {
+            label = '\u{1F4D6} ' + entry.page + '/' + entry.pages;
+            tip = 'Read to page ' + entry.page + ' of ' + entry.pages + ' — ' + fullTime(entry.t);
+        } else {
+            label = '\u{1F441} ' + relTime(entry.t);
+            tip = 'Last viewed ' + fullTime(entry.t);
+        }
         if (badge.textContent !== label) badge.textContent = label;
         if (badge.title !== tip) badge.title = tip;
+        // A card the site has progress for gets its own class, so the colour can
+        // differ from a plain "you opened this".
+        const prog = entry.page != null && entry.pages != null;
+        if (card.classList.contains('niya-read') !== prog) card.classList.toggle('niya-read', prog);
     }
 
     function clear(card) {
         if (card.classList.contains('niya-visited')) card.classList.remove('niya-visited');
         if (card.classList.contains('niya-updated')) card.classList.remove('niya-updated');
+        if (card.classList.contains('niya-read')) card.classList.remove('niya-read');
         const badge = card.querySelector('.niya-badge');
         if (badge) badge.remove();
+    }
+
+    // One view of a gallery from both sources. `t` is the most recent sighting
+    // either of them knows about, so "3d ago" never reads older than the truth.
+    function mergedEntry(id) {
+        const local = entryOf(store[id]);
+        const site = readOf(id);
+        if (!local && !site) return null;
+        return {
+            t: Math.max(local ? local.t : 0, site ? site.v : 0),
+            u: local ? local.u : null,
+            local: !!local,
+            page: site ? site.p : null,
+            pages: site ? site.n : null,
+        };
     }
 
     function paint() {
@@ -229,7 +351,7 @@
             const link = card.querySelector('a[href*="/g/"]');
             const id = idFromHref(link && link.getAttribute('href'));
             if (!id) { clear(card); continue; }
-            const entry = entryOf(store[id]);
+            const entry = mergedEntry(id);
             if (!entry) { clear(card); continue; }
             mark(card, entry, isUpdated(id, card, entry));
         }
@@ -280,6 +402,10 @@
             store = newValue || {};
             paint();
         });
+        GM_addValueChangeListener(READ_KEY, (name, oldValue, newValue) => {
+            read = newValue || { ts: 0, items: {} };
+            paint();
+        });
     }
 
     /*───────────────────────────────────────────────────────────────────────╗
@@ -320,6 +446,10 @@
             white-space: nowrap;
             pointer-events: none;
         }
+        /* Progress the site knows about reads as fact, not as a guess. */
+        .niya-read:not(.niya-updated) > figure .niya-badge {
+            background: ${READ_BG};
+        }
         .niya-updated > figure .niya-badge {
             background: ${UPDATE_BG};
             color: #111;
@@ -337,6 +467,7 @@
     ╚───────────────────────────────────────────────────────────────────────*/
     recordVisit();
     paint();
+    refreshRead(false);
 
     let pending = null;
     const main = document.querySelector('main') || document.body;

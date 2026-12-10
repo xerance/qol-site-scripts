@@ -1,28 +1,48 @@
 # NiyaVisited
 
-**Current version: 3.0.1**
+**Current version: 4.0.0**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
 into one codebase with one gallery id space. `niyaniya.moe` now serves only a page
 listing the new addresses, and `shupogaki.moe` is gone.
 
-It does three things:
+It does four things:
 
 1. **Highlights galleries you've already opened** — visited covers get a blue tint.
 2. **Shows a "last viewed" timestamp** on each visited card (e.g. `👁 3h`, `👁 2d`).
-3. **Flags a gallery that changed since you looked** — it keeps its full colour, gets an
+3. **Shows how far you read**, when Koakuma knows — `📖 14/71` part way, `✓ 71`
+   finished, in green rather than blue because it is a fact rather than an inference.
+4. **Flags a gallery that changed since you looked** — it keeps its full colour, gets an
    orange ring and reads `⬆ NEW` instead of a timestamp.
 
 It works on every surface where cards are listed: the homepage rows, `/browse`, search,
 `/library`, and the related-gallery rows on a gallery's own page. It leaves the **reader**
 (`/g/{id}/read/{n}`) alone.
 
-> **Why not just use the site's own history?** Koakuma does now track what you've read,
-> under **Library → History**, complete with a read-progress bar and CSV export. But that
-> marker only appears on the History page itself — a gallery you've read front to back
-> shows up completely unmarked when you meet it again on `/browse`. There is no "hide
-> read" filter either. Browsing still gives you no signal, which is the gap this fills.
+## Two histories, and why both
+
+Koakuma keeps a history of its own, under **Library → History**, with your place in each
+gallery and a CSV export. v4 reads it and folds it in. It is **not** a replacement for the
+local history, and the script does not treat it as one:
+
+- **The site records reading, not looking.** A history entry appears when you open the
+  *reader*. Opening a gallery's page — reading the tags, deciding against it — leaves no
+  trace. On the account this was built against the site's history held **1 gallery**
+  against **136 favourites**, so almost everything you have seen is invisible to it.
+- **The site never shows it on a listing.** The read-progress bar renders on
+  `/library/history` only. A gallery you read front to back is completely unmarked when
+  you meet it again on `/browse`, and there is no "hide read" filter.
+
+So the two are merged. A card counts as visited if **either** source knows it, the badge
+prefers the site's page count when there is one, and "last seen" is whichever of the two
+is more recent. What the site adds is the two things a local store cannot know: a gallery
+you read **on another device**, and **how far you got**.
+
+`GET /api/v1/me/history` hands that over on nothing but your session cookie — no API key,
+no CSRF token, 30 entries a page, newest first. The script reads it on load, at most once
+every six hours, and caches the result. **Nothing is ever written to your account**: your
+reading places and History page are left exactly as the site made them.
 
 ## How it works (short version)
 
@@ -41,7 +61,13 @@ not in any one website, so **koakuma.moe and koakuma.si share one history** — 
 gallery on one and it shows visited on the other. Open tabs update live, no reload.
 
 Each saved entry is `{ t, u }`: `t` is when you last opened it, `u` is the listing stamp
-it carried at that moment.
+it carried at that moment. The site's history is cached separately under
+`niya-visited-read` as `{ ts, items: { id: { v, p, n } } }` — when you read it, your page,
+and the page count.
+
+A gallery known **only** from the site's history has no remembered stamp to compare, so
+its `⬆ NEW` check falls back to the clock, and no stamp is adopted for it — that belongs
+to a local visit, and there hasn't been one.
 
 > **Upgrading from v2?** Your old history does not carry over, and can't. v2 keyed
 > galleries by the old sites' ids, tagged `ny:` or `hd:`; the move re-minted every id
@@ -71,8 +97,13 @@ const HIGHLIGHT   = 'rgba(2, 129, 255, 0.22)';   // tint over visited covers
 const BADGE_BG    = 'rgba(2, 129, 255, 0.88)';   // timestamp pill background
 const BADGE_FG    = '#ffffff';                   // timestamp pill text color
 const TRACK_UPDATES = true;                      // set false to drop the ⬆ NEW flag
+const READ_BG     = 'rgba(32, 168, 96, 0.92)';   // badge when the site knows your progress
 const UPDATE_BG   = 'rgba(255, 140, 0, 0.95)';   // the "updated" ring and badge
 ```
+
+Refresh behaviour is three constants below those: `READ_REFRESH` (6 hours),
+`READ_PAGE_SIZE` (30, the API's own maximum) and `READ_MAX_PAGES` (40, so a very long
+history can't turn one page load into hundreds of requests).
 
 The badge sits bottom-right of the cover, clear of the language flag (top-left) and the
 site's own read-progress bar (along the bottom). Move it via the `.niya-badge` rule in the
@@ -83,16 +114,24 @@ styles section.
 The history lives in your userscript manager, not in the page, so clear it there:
 
 - **Violentmonkey / Tampermonkey:** open the dashboard → **NiyaVisited** → the **Storage**
-  (or **Values**) tab → delete the `niya-visited` entry.
+  (or **Values**) tab → delete the `niya-visited` entry. Delete `niya-visited-read` too
+  and it is simply re-read from the site on the next page load.
+
+Clearing the script's storage does **not** clear Koakuma's own history — that is on your
+account, under **Library → History**, which has its own *Clear* button.
 
 ## Notes / limits
 
 - This is a **bare** version: no hiding, no filtering, no import/export, no settings panel —
-  just highlight + timestamp + the updated flag. Those can be added later if you want them.
+  just highlight + timestamp + progress + the updated flag. Those can be added later.
+- Signed out, the site's history simply isn't available; the script keeps the cached copy
+  and carries on with the local one.
 - A gallery is flagged `⬆ NEW` on the strength of its listing stamp moving. That stamp
   changes for any edit to the gallery, not only for added pages.
 - If the site changes its HTML, the hook to check first is `article[data-gallery-card]`
-  (the site's own attribute) and the `<figure>` overlay the badge is placed in.
+  (the site's own attribute) and the `<figure>` overlay the badge is placed in. For the
+  read history it is `/api/v1/me/history`, whose entries carry `viewed_at`, `page` and
+  `pages` with the gallery id under `relationships.gallery`.
 
 ---
 
