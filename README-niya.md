@@ -98,7 +98,7 @@ The history lives in your userscript manager, not in the page, so clear it there
 
 # NiyaTags (companion script)
 
-**Current version: 3.0.1**
+**Current version: 3.1.0**
 
 `niya-tags.user.js` is a **separate** userscript in this folder — your own "My Tags"
 system (like E-Hentai's), independent of NiyaVisited so you can install and toggle it on
@@ -177,9 +177,16 @@ Stored in your userscript manager, like NiyaVisited:
 - `niya-tags-config` — your groups (`{id, kind, name, color, tags[]}`), the two display
   options, and your API key.
 - `niya-tags-cache` — cached gallery→tags, keyed by bare gallery id, re-checked monthly.
-  Wipe it with **Clear tag cache** in settings.
+  Each entry records whether it came from a gallery page (complete) or the API (capped),
+  and a page entry is never overwritten by an API one. Wipe it with **Clear tag cache**.
 
-> **Upgrading from v2?** Your groups carry over — they're just tag names. The tag *cache*
+**Reset everything…** in the settings footer deletes the lot: groups, cached tags, your
+API key, and anything v2 left behind (its `ny:`/`hd:` cache entries and the
+`niya-tags-vocab` key v3 never uses). It asks first, and it does not touch NiyaVisited.
+
+> **Upgrading from v2?** Your groups carry over — they're just tag names. v2 labelled a
+> highlight group `hi` where v3 writes `highlight`; v3 reads both, so an old group shows
+> up in the settings window and can be renamed or deleted like any other. The tag *cache*
 > does not: it was keyed `ny:`/`hd:` against the old sites' gallery ids, which were
 > re-minted in the move. Clear it, or let the entries age out.
 

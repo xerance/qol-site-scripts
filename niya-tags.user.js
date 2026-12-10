@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      3.0.1
+// @version      3.1.0
 // @description  Your own "My Tags" for Koakuma (koakuma.moe / koakuma.si) — group tags into any number of highlight/warn groups, each with its own color; matching galleries get colored chips + a ring. Settings window and on-page tagging included.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -67,13 +67,30 @@
         apiKey: '',
     };
 
+    // Settings from storage, whatever shape they're in. v2 wrote `kind: 'hi'`
+    // for a highlight group; anything that isn't a warn group is a highlight
+    // one, so coerce it — otherwise an old group keeps matching and colouring
+    // cards while the settings window, which knows only the two names below,
+    // never lists it and you can't reach it to change or delete it.
+    function normalize(raw) {
+        const out = Object.assign({}, DEFAULT_CFG, raw || {});
+        out.opts = Object.assign({}, DEFAULT_CFG.opts, out.opts || {});
+        out.groups = (Array.isArray(out.groups) ? out.groups : [])
+            .filter(g => g && typeof g === 'object')
+            .map(g => Object.assign({}, g, {
+                id: g.id || 'g' + Math.random().toString(36).slice(2, 10),
+                kind: g.kind === 'warn' ? 'warn' : 'highlight',
+                name: g.name || 'Unnamed group',
+                color: g.color || PALETTE[0],
+                tags: Array.isArray(g.tags) ? g.tags : [],
+            }));
+        return out;
+    }
+
     function loadCfg() {
         let raw;
         try { raw = GM_getValue(CFG_KEY, null); } catch (e) { raw = null; }
-        const cfg = Object.assign({}, DEFAULT_CFG, raw || {});
-        cfg.opts = Object.assign({}, DEFAULT_CFG.opts, cfg.opts || {});
-        cfg.groups = Array.isArray(cfg.groups) ? cfg.groups : [];
-        return cfg;
+        return normalize(raw);
     }
 
     function saveCfg() {
@@ -497,6 +514,7 @@
                 </div>
                 <footer class="niyat-foot">
                     <button type="button" class="niyat-clear">Clear tag cache</button>
+                    <button type="button" class="niyat-reset">Reset everything…</button>
                 </footer>
             </div>`;
         document.body.appendChild(overlay);
@@ -546,6 +564,39 @@
             failedAt.clear();
             paint();
             setStatus('Tag cache cleared.');
+        });
+
+        // Everything this script has ever stored, including anything left over
+        // from v2 — the old per-site tag cache and the vocabulary list v3 no
+        // longer uses. Your API key goes with it.
+        $('.niyat-reset').addEventListener('click', () => {
+            const n = cfg.groups.length;
+            if (!confirm(
+                `Delete all NiyaTags data?\n\n` +
+                `• ${n} group${n === 1 ? '' : 's'} and ${n ? 'their tags' : 'no tags'}\n` +
+                `• the cached gallery tags\n` +
+                `• your API key\n` +
+                `• anything left over from v2\n\n` +
+                `This cannot be undone. Your visited history is a separate script and is not touched.`
+            )) return;
+
+            cfg = normalize(null);
+            cache = {};
+            try {
+                GM_setValue(CFG_KEY, cfg);
+                GM_setValue(CACHE_KEY, {});
+                GM_setValue('niya-tags-vocab', undefined); // v2 only; v3 never writes it
+            } catch (e) {
+                console.warn('NiyaTags: could not clear storage.', e);
+            }
+            failedAt.clear();
+            queue.length = 0;
+            rebuildIndex();
+            document.querySelectorAll(CARD).forEach(undressCard);
+            decorateGalleryTags();
+            if (modalRefresh) modalRefresh();
+            $('.niyat-key').value = '';
+            setStatus('All NiyaTags data deleted.');
         });
 
         const search = $('.niyat-search');
@@ -822,8 +873,7 @@
     ╚───────────────────────────────────────────────────────────────────────*/
     if (typeof GM_addValueChangeListener === 'function') {
         GM_addValueChangeListener(CFG_KEY, (n, o, v) => {
-            cfg = Object.assign({}, DEFAULT_CFG, v || {});
-            cfg.opts = Object.assign({}, DEFAULT_CFG.opts, cfg.opts || {});
+            cfg = normalize(v);
             rebuildIndex();
             paint();
             decorateGalleryTags();
