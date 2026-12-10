@@ -1,6 +1,6 @@
 # NiyaVisited
 
-**Current version: 4.1.1**
+**Current version: 4.2.0**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
@@ -9,14 +9,16 @@ listing the new addresses, and `shupogaki.moe` is gone.
 
 It does four things:
 
-1. **Highlights galleries you've already opened** — visited covers get a blue tint.
+1. **Marks galleries you've already opened** — a blue ring while there is still
+   something left in it, the old blue wash once you have read the whole thing.
 2. **Shows when you opened it** — `👁 3h`, `👁 2d`, in blue.
 3. **Shows how far you read**, when Koakuma knows — `📖 14/71` part way, `✓ 71`
    finished, in green rather than blue because it is a fact from your account rather
    than an inference from your clicks. This is a **second badge**, not a replacement:
    the two answer different questions (see below).
 4. **Flags a gallery that changed since you looked** — it keeps its full colour, gets an
-   orange ring and reads `⬆ NEW` in place of the blue badge.
+   orange ring and reads `⬆ NEW` in place of the blue badge, however much of it you had
+   already read.
 
 It works on every surface where cards are listed: the homepage rows, `/browse`, search,
 `/library`, and the related-gallery rows on a gallery's own page. It leaves the **reader**
@@ -71,16 +73,37 @@ same fact plus news, and its tooltip still gives the time the blue badge would h
 Turn the split off (**Settings → Show visited and read as separate badges**) and you get
 4.0's single badge back, where the site's page count wins whenever it has one.
 
+## Three things a cover can be
+
+Since 4.2 the cover itself says whether you are done, so you can tell at a glance without
+reading the pills:
+
+| cover | means |
+|---|---|
+| **blue ring** | you have opened it, and there is still something left in it — part way through counts |
+| **blue wash** | finished: every page read, nothing to come back for |
+| **orange ring** | changed since you looked, whatever you had read of it |
+
+Before 4.2 the wash went on everything you had opened, which made a gallery you abandoned
+on page 3 look exactly as spent as one you read to the end. Now only *finished* fades
+back; anything unfinished is ringed, which draws the eye rather than dulling it. An
+updated gallery is never washed out — new pages are the whole point of flagging it.
+
+Both marks have their own switch, so you can keep the pills and drop either one.
+
 ## Settings
 
 The **👁** button, bottom right, above NiyaTags' own button if you have both installed.
-Three switches, all on by default:
+Four switches, all on by default:
 
 - **Show visited and read as separate badges** — off gives one badge, as above.
 - **Flag a gallery that changed since you looked** — the `⬆ NEW` check.
-- **Tint the cover of a gallery you have opened** — off keeps the badges and drops the
-  blue wash. The orange ring on an updated card stays either way; that one is news, not
-  history.
+- **Ring a gallery you have opened** — the blue outline on anything unfinished.
+- **Tint out a gallery you have finished** — the blue wash on anything read end to end.
+
+The orange ring on an updated card stays whatever those two are set to; that one is news,
+not history. If you had turned the old single **tint** switch off, that answer carries
+over to *Tint out a gallery you have finished*, and the ring starts on.
 
 Below them is a legend with the real badges in their real colours, and a line saying how
 many galleries the site has a reading record for. The footer has **Re-read the site's

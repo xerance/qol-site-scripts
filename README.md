@@ -13,8 +13,9 @@ server of their own.
 
 ### NiyaVisited — `niya-visited.user.js`
 For **koakuma.moe / koakuma.si** (what niyaniya.moe and hdoujin.org became). Highlights
-galleries you've opened, shows a "last viewed" timestamp on each card, and flags one that
-has been updated since you looked. Alongside that it shows Koakuma's own read history and
+galleries you've opened — ringed while there is still something left in them, washed out
+once you have read them end to end — shows a "last viewed" timestamp on each card, and
+flags one that has been updated since you looked. Alongside that it shows Koakuma's own read history and
 page progress (`📖 14/71`, `✓ 71`), which the site itself only hints at with a hairline
 bar — read on your phone and the card is marked on your desktop. Opening a gallery and reading it are
 different facts, so they get a badge each. One history across both addresses, no API key.
@@ -99,7 +100,7 @@ shows how many of the languages are still on screen.
 
 | Script | Site | Version | |
 | --- | --- | --- | --- |
-| NiyaVisited | koakuma.moe / koakuma.si | 4.1.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js) |
+| NiyaVisited | koakuma.moe / koakuma.si | 4.2.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js) |
 | NiyaTags | koakuma.moe / koakuma.si | 4.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
 | F95Visited | f95zone.to | 1.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/f95-visited.user.js) |
 | CumstVisited | cum.st | 1.3.4 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-visited.user.js) |

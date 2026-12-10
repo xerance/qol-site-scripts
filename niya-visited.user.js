@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.1.1
+// @version      4.2.0
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -48,17 +48,26 @@
     │  tint — the blue wash over a visited cover. The badge says the same        │
     │    thing, so this is only about how loud it is.                           │
     ╚───────────────────────────────────────────────────────────────────────*/
-    const DEFAULT_CFG = { v: 1, splitBadges: true, trackUpdates: true, tint: true };
+    const DEFAULT_CFG = { v: 2, splitBadges: true, trackUpdates: true,
+                          ringVisited: true, tintFinished: true };
 
     function normalizeCfg(raw) {
         const out = Object.assign({}, DEFAULT_CFG,
             (raw && typeof raw === 'object') ? raw : {});
         // Every option is on unless it was deliberately turned off, so a config
         // written by an older version simply gains the new ones switched on.
-        out.v = 1;
-        out.splitBadges  = out.splitBadges  !== false;
-        out.trackUpdates = out.trackUpdates !== false;
-        out.tint         = out.tint         !== false;
+        // v1 had a single "tint" switch, when the wash was what every visited
+        // card got. The wash now means finished, so that is where the old
+        // answer belongs; the ring it leaves behind is new and starts on.
+        if (typeof out.tint === 'boolean' && raw && raw.tintFinished === undefined) {
+            out.tintFinished = out.tint;
+        }
+        delete out.tint;
+        out.v = 2;
+        out.splitBadges   = out.splitBadges   !== false;
+        out.trackUpdates  = out.trackUpdates  !== false;
+        out.ringVisited   = out.ringVisited   !== false;
+        out.tintFinished  = out.tintFinished  !== false;
         return out;
     }
 
@@ -67,7 +76,9 @@
     catch (e) { cfg = normalizeCfg(null); }
 
     function applyCfg() {
-        document.documentElement.classList.toggle('niya-no-tint', !cfg.tint);
+        const root = document.documentElement;
+        root.classList.toggle('niya-no-ring', !cfg.ringVisited);
+        root.classList.toggle('niya-no-tint', !cfg.tintFinished);
     }
 
     function saveCfg() {
@@ -364,6 +375,13 @@
         const prog = entry.page != null && entry.pages != null;
         if (card.classList.contains('niya-read') !== prog) card.classList.toggle('niya-read', prog);
 
+        // Finished is the one state worth getting out of the way. Part way
+        // through is not: that is a gallery you may well want to go back to,
+        // so it keeps the plain visited highlight. An updated gallery is never
+        // faded, however much of it you had read — new pages are the point.
+        const done = prog && entry.page >= entry.pages && !updated;
+        if (card.classList.contains('niya-done') !== done) card.classList.toggle('niya-done', done);
+
         let box = layer.querySelector(':scope > .niya-badges');
         if (!box) {
             box = document.createElement('div');
@@ -447,6 +465,7 @@
         if (card.classList.contains('niya-visited')) card.classList.remove('niya-visited');
         if (card.classList.contains('niya-updated')) card.classList.remove('niya-updated');
         if (card.classList.contains('niya-read')) card.classList.remove('niya-read');
+        if (card.classList.contains('niya-done')) card.classList.remove('niya-done');
         const box = card.querySelector('.niya-badges');
         if (box) box.remove();
     }
@@ -579,8 +598,11 @@
             'Off: one badge, with the site’s page count winning when it has one.'],
         trackUpdates: ['Flag a gallery that changed since you looked',
             'Compares the date on the card against the one it had when you opened it.'],
-        tint: ['Tint the cover of a gallery you have opened',
-            'The badge says the same thing; this is only about how loud it is.'],
+        ringVisited: ['Ring a gallery you have opened',
+            'A blue outline on the cover, until you have read the whole thing.'],
+        tintFinished: ['Tint out a gallery you have finished',
+            'The blue wash, so what you are done with drops back. One that has ' +
+            'changed since keeps its orange ring instead.'],
     };
 
     function openSettings() {
@@ -703,17 +725,29 @@
             content: '';
             position: absolute;
             inset: 0;
-            background: ${HIGHLIGHT};
             pointer-events: none;
         }
-        /* An updated gallery is news, not history: no tint, ringed instead. */
+        /* Opened, and still worth going back to: a ring, which draws the eye
+           instead of dulling the cover. Part way through counts as this. */
+        article.niya-visited:not(.niya-done):not(.niya-updated) figure::after {
+            box-shadow: inset 0 0 0 2px ${BADGE_BG};
+        }
+        /* Finished: the wash, so it settles into the background. */
+        article.niya-done:not(.niya-updated) figure::after {
+            background: ${HIGHLIGHT};
+        }
+        /* An updated gallery is news, not history — however much of it you had
+           read, it is ringed rather than washed out. */
         article.niya-visited.niya-updated figure::after {
             background: none;
             box-shadow: inset 0 0 0 2px ${UPDATE_BG};
         }
-        /* The tint is optional; the ring on an updated card is not, because
+        /* Both marks are optional; the ring on an updated card is not, because
            that one is news rather than history. */
-        html.niya-no-tint article.niya-visited:not(.niya-updated) figure::after {
+        html.niya-no-ring article.niya-visited:not(.niya-done):not(.niya-updated) figure::after {
+            box-shadow: none;
+        }
+        html.niya-no-tint article.niya-done:not(.niya-updated) figure::after {
             background: none;
         }
         .niya-layer {
