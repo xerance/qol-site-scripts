@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      3.0.0
+// @version      3.0.1
 // @description  Your own "My Tags" for Koakuma (koakuma.moe / koakuma.si) — group tags into any number of highlight/warn groups, each with its own color; matching galleries get colored chips + a ring. Settings window and on-page tagging included.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -100,8 +100,13 @@
     }
     let cache = loadCache();
 
-    function remember(id, tags) {
-        cache[id] = { tags, ts: Date.now() };
+    // `src` says how complete this is. A gallery's own page lists every tag;
+    // the API hands back only what your "Gallery cards" setting allows, which
+    // is why an API answer must never overwrite a page one.
+    function remember(id, tags, src) {
+        const prev = cache[id];
+        if (prev && prev.src === 'page' && src !== 'page') return;
+        cache[id] = { tags, ts: Date.now(), src: src || 'api' };
         saveCache();
     }
     function cached(id) {
@@ -167,11 +172,12 @@
     ╚───────────────────────────────────────────────────────────────────────*/
     function tagsIn(root) {
         const out = [];
-        for (const el of root.querySelectorAll('[data-tag]')) {
-            const a = el.querySelector('a[href^="/tags/"]') ||
-                      (el.matches('a[href^="/tags/"]') ? el : null);
-            const label = a && a.getAttribute('title');
-            if (label) out.push(label.trim().toLowerCase());
+        for (const a of root.querySelectorAll('a[href^="/tags/"][title]')) {
+            // Only a real tag link: /tags/{id}, titled "namespace:name". The nav's
+            // /tags, /tags/tracker and friends have neither.
+            if (!/^\/tags\/\d+$/.test(a.getAttribute('href') || '')) continue;
+            const label = (a.getAttribute('title') || '').trim().toLowerCase();
+            if (label.includes(':')) out.push(label);
         }
         return out;
     }
@@ -241,7 +247,7 @@
             if (cached(job.id)) continue;
             running++;
             fetchTags(job.id)
-                .then(tags => { if (tags) { remember(job.id, tags); paint(); }
+                .then(tags => { if (tags) { remember(job.id, tags, 'api'); paint(); }
                                 else failedAt.set(job.id, Date.now()); })
                 .catch(() => failedAt.set(job.id, Date.now()))
                 .finally(() => { running--; pump(); });
@@ -366,7 +372,7 @@
         const id = pageGalleryId();
         if (!id) return;
         const tags = tagsIn(document);
-        if (tags.length) remember(id, tags);
+        if (tags.length) remember(id, tags, 'page');
     }
 
     function decorateGalleryTags() {
@@ -526,7 +532,12 @@
             if (!probe) { setStatus('Open a listing or a gallery, then test.'); return; }
             setStatus('Testing…');
             const tags = await fetchTags(probe);
-            setStatus(tags ? `Key works — read ${tags.length} tags.` : (apiTrouble || 'No tags came back.'));
+            setStatus(tags
+                ? `Key works — read ${tags.length} tags.` +
+                  (tags.length <= 8
+                    ? ' That is capped by Settings \u203A Display \u203A Gallery cards \u203A Tags — set it to "Up to 8" for more.'
+                    : '')
+                : (apiTrouble || 'No tags came back.'));
         });
 
         $('.niyat-clear').addEventListener('click', () => {

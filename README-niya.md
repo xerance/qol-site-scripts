@@ -98,7 +98,7 @@ The history lives in your userscript manager, not in the page, so clear it there
 
 # NiyaTags (companion script)
 
-**Current version: 3.0.0**
+**Current version: 3.0.1**
 
 `niya-tags.user.js` is a **separate** userscript in this folder — your own "My Tags"
 system (like E-Hentai's), independent of NiyaVisited so you can install and toggle it on
@@ -122,18 +122,20 @@ This is the part that changed most in the move to Koakuma. Three sources, cheape
 
 1. **A gallery's own page** lists every tag in the DOM. Free and complete — opening a
    gallery caches its tags as a side effect.
-2. **Listing cards** carry a few tags, but only if you set **Settings › Display › Gallery
-   cards › Tags** to *Up to 4* or *Up to 8*. The script will colour with those if it has
-   nothing better, but never caches them as the full answer — they're capped and ordered
-   by what you follow.
+2. **Listing cards** carry a few tags, governed by **Settings › Display › Gallery cards ›
+   Tags**. *Followed only* (the default) shows just the tags you follow on the site; *Up
+   to 4* and *Up to 8* show more. The script colours with whatever is there, but never
+   caches it as the full answer — it's capped, and ordered by what you follow.
 3. **The official API** (`/api/v1/galleries/{id}?include=tags`) is the only way to fill in
    galleries you haven't opened.
 
-> **The API needs a key.** In the API docs' own words, a gallery's tags "follow your
+> **The API needs a key, and it is capped.** In the API docs' own words, a gallery's tags "follow your
 > Gallery cards setting, as in the list of galleries: **none without an API key**". Make
 > one under **Settings › API keys** (Koakuma asks for a verified account) with the
-> `read` scope, and paste it into the script's settings window. Without a key the script
-> still works — it just only knows about galleries you have actually opened, and it makes
+> `read` scope, and paste it into the script's settings window. Be aware the API returns
+> the **same capped set** your Gallery cards setting allows — with *Followed only* it hands
+> back just your followed tags, so a key is not a way around the cap. Only a gallery's own
+> page has everything. Without a key the script still works — it just only knows about galleries you have actually opened, and it makes
 > **no** API requests at all rather than firing off a pointless one per card.
 
 The old rate-limit gymnastics are gone with the old API: a key buys **240 requests a
@@ -188,5 +190,7 @@ Stored in your userscript manager, like NiyaVisited:
   `.niyat-chips` rule.
 - Without an API key, a listing only lights up for galleries you've opened before (or for
   whatever few tags the site puts on cards, if you turn that on).
-- If the site changes its HTML, the hook to check first is `[data-tag]` and the
-  `title="namespace:name"` on the tag's own link.
+- If the site changes its HTML, the hook to check first is `a[href^="/tags/"][title]`,
+  where the title is `namespace:name`. Note that gallery pages wrap each tag in a
+  `[data-tag]` element (it carries the vote buttons) and **listing cards do not** — so
+  anything that keys off `[data-tag]` sees tags on gallery pages only.
