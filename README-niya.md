@@ -1,43 +1,54 @@
 # NiyaVisited
 
-**Current version: 2.1.3**
+**Current version: 3.0.0**
 
-A small userscript for **niyaniya.moe**, **hdoujin.org**, and **shupogaki.moe** (same site, multiple mirror domains).
+A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
+(mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
+into one codebase with one gallery id space. `niyaniya.moe` now serves only a page
+listing the new addresses, and `shupogaki.moe` is gone.
 
-It does two things, ported from the much bigger *EhxVisited* script:
+It does three things:
 
-1. **Highlights galleries you've already opened** — visited cards get a blue tint.
+1. **Highlights galleries you've already opened** — visited covers get a blue tint.
 2. **Shows a "last viewed" timestamp** on each visited card (e.g. `👁 3h`, `👁 2d`).
+3. **Flags a gallery that changed since you looked** — it keeps its full colour, gets an
+   orange ring and reads `⬆ NEW` instead of a timestamp.
 
-It works everywhere cards are *listed*: the homepage rows, `/browse`, and search results.
-It intentionally does **not** highlight links on a gallery's own `/g/...` page (the cover /
-related items there aren't a listing). (The original script had multiple "view modes" —
-those are an E‑Hentai thing; this site uses one card layout everywhere, so one style covers it.)
+It works on every surface where cards are listed: the homepage rows, `/browse`, search,
+`/library`, and the related-gallery rows on a gallery's own page. It leaves the **reader**
+(`/g/{id}/read/{n}`) alone.
+
+> **Why not just use the site's own history?** Koakuma does now track what you've read,
+> under **Library → History**, complete with a read-progress bar and CSV export. But that
+> marker only appears on the History page itself — a gallery you've read front to back
+> shows up completely unmarked when you meet it again on `/browse`. There is no "hide
+> read" filter either. Browsing still gives you no signal, which is the gap this fills.
 
 ## How it works (short version)
 
-- When you open a gallery page (`/g/{id}/...`), the script saves that gallery's id and
-  the current time.
-- On any listing, it checks each card against that saved list and adds the tint + badge.
+- When you open a gallery (`/g/{id}`) or its reader, the script saves that id and the
+  current time.
+- On any listing it checks each card against that list and adds the tint + badge.
 - It also marks a card the instant you click it (left **or** middle click), so the
   highlight is already there if you hit **Back** or open it in a new tab.
+- Cards carry the gallery's own timestamp in a `<time datetime>`, to the second. The
+  script saves the stamp a gallery had when you opened it; if the one on the card no
+  longer matches, the gallery has been touched since and is flagged `⬆ NEW` instead of
+  being dimmed into the "seen that" pile.
 
 History lives in your userscript manager's own storage (via `GM_setValue`/`GM_getValue`),
-not in any one website. How it's shared depends on the site:
+not in any one website, so **koakuma.moe and koakuma.si share one history** — open a
+gallery on one and it shows visited on the other. Open tabs update live, no reload.
 
-- **niyaniya.moe ↔ shupogaki.moe** are true mirrors (same backend, same gallery ids), so
-  they **share one history** — open a gallery on one and it shows visited on the other.
-- **hdoujin.org** uses its **own separate gallery ids**, so it's tracked independently.
-  (A gallery there just isn't the "same" numbered gallery as on the mirrors.)
+Each saved entry is `{ t, u }`: `t` is when you last opened it, `u` is the listing stamp
+it carried at that moment.
 
-Under the hood every saved id is tagged with its group (`ny:` for the mirrors, `hd:` for
-hdoujin) inside one store, so the two never get confused. Updates sync live between open
-tabs within the same group.
-
-> **Upgrading from v1?** v1 stored history *per domain* in each site's `localStorage`. The
-> first time v2 runs on a domain, it imports that domain's old history into the shared
-> store under the right group, then clears the old copy. Just visit each site once and its
-> old history carries over.
+> **Upgrading from v2?** Your old history does not carry over, and can't. v2 keyed
+> galleries by the old sites' ids, tagged `ny:` or `hd:`; the move re-minted every id
+> (old NiyaNiya ids ran past 27 000, Koakuma's newest is around 19 200), so there is no
+> way to map them forward. v3 keys bare Koakuma ids, which can't collide with the old
+> prefixed ones — so the old entries are left sitting in storage untouched rather than
+> deleted. Clear them yourself if you want the space back.
 
 ## Install
 
@@ -48,27 +59,28 @@ the script's update URL, so later fixes show up as an update prompt rather than 
 You can also save the file and use your manager's "install from file" option, or paste the
 contents into a new script.
 
-Its companion is [**NiyaTags**](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js), installed the same way.
-
-Then visit niyaniya.moe or hdoujin.org, open a gallery and go back to the listing — it should
-be highlighted with a timestamp.
+Then visit koakuma.moe, open a gallery and go back to the listing — it should be tinted
+with a timestamp badge in the corner of the cover.
 
 ## Customizing the look
 
 Open the script and edit the **Settings** block near the top:
 
 ```js
-const HIGHLIGHT = 'rgba(2, 129, 255, 0.20)'; // tint color over visited cards
-const BADGE_BG   = 'rgba(2, 129, 255, 0.85)'; // timestamp pill background
-const BADGE_FG   = '#ffffff';                 // timestamp pill text color
+const HIGHLIGHT   = 'rgba(2, 129, 255, 0.22)';   // tint over visited covers
+const BADGE_BG    = 'rgba(2, 129, 255, 0.88)';   // timestamp pill background
+const BADGE_FG    = '#ffffff';                   // timestamp pill text color
+const TRACK_UPDATES = true;                      // set false to drop the ⬆ NEW flag
+const UPDATE_BG   = 'rgba(255, 140, 0, 0.95)';   // the "updated" ring and badge
 ```
 
-To move the badge, edit the `.niya-badge` rule in the styles section (it sits at
-`top: 6px; left: 32px;`, just to the right of the language flag).
+The badge sits bottom-right of the cover, clear of the language flag (top-left) and the
+site's own read-progress bar (along the bottom). Move it via the `.niya-badge` rule in the
+styles section.
 
 ## Clearing your history
 
-The history now lives in your userscript manager, not in the page, so clear it there:
+The history lives in your userscript manager, not in the page, so clear it there:
 
 - **Violentmonkey / Tampermonkey:** open the dashboard → **NiyaVisited** → the **Storage**
   (or **Values**) tab → delete the `niya-visited` entry.
@@ -76,15 +88,23 @@ The history now lives in your userscript manager, not in the page, so clear it t
 ## Notes / limits
 
 - This is a **bare** version: no hiding, no filtering, no import/export, no settings panel —
-  just highlight + timestamp. Those can be added later if you want them.
-- If the site ever changes its HTML structure, the card selector
-  (`article a[href^="/g/"]`) may need updating.
+  just highlight + timestamp + the updated flag. Those can be added later if you want them.
+- A gallery is flagged `⬆ NEW` on the strength of its listing stamp moving. That stamp
+  changes for any edit to the gallery, not only for added pages.
+- If the site changes its HTML, the hook to check first is `article[data-gallery-card]`
+  (the site's own attribute) and the `<figure>` overlay the badge is placed in.
 
 ---
 
 # NiyaTags (companion script)
 
 **Current version: 2.3.3**
+
+> **⚠️ Out of date — does not run on Koakuma.** This script still targets the old
+> niyaniya.moe / hdoujin.org sites, and needs a rewrite: tag links changed from
+> `/tag/female:bondage` to a numeric `/tags/68`, galleries lost the hash key its API
+> calls were built on, and `api.schale.network` is gone in favour of Koakuma's own
+> `/api/v1/` endpoints. Everything below describes the old behaviour.
 
 `niya-tags.user.js` is a **separate** userscript in this folder — your own "My Tags"
 system (like E‑Hentai's), independent of NiyaVisited so you can install/toggle it on its

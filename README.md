@@ -12,9 +12,9 @@ server of their own.
 ## Scripts
 
 ### NiyaVisited — `niya-visited.user.js`
-For **niyaniya.moe / hdoujin.org / shupogaki.moe**. Highlights galleries you've opened and
-shows a "last viewed" timestamp on each card. History is shared across the niyaniya/shupogaki
-mirrors (hdoujin is tracked separately, as it has its own ids).
+For **koakuma.moe / koakuma.si** (what niyaniya.moe and hdoujin.org became). Highlights
+galleries you've opened, shows a "last viewed" timestamp on each card, and flags one that
+has been updated since you looked. One history across both addresses.
 → details in [README-niya.md](README-niya.md)
 
 ### NiyaTags — `niya-tags.user.js`
@@ -95,8 +95,8 @@ shows how many of the languages are still on screen.
 
 | Script | Site | Version | |
 | --- | --- | --- | --- |
-| NiyaVisited | niyaniya.moe / hdoujin.org / shupogaki.moe | 2.1.3 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js) |
-| NiyaTags | niyaniya.moe / hdoujin.org / shupogaki.moe | 2.3.3 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
+| NiyaVisited | koakuma.moe / koakuma.si | 3.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js) |
+| NiyaTags | niyaniya.moe / hdoujin.org (pre-Koakuma, needs a rewrite) | 2.3.3 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
 | F95Visited | f95zone.to | 1.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/f95-visited.user.js) |
 | CumstVisited | cum.st | 1.3.4 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-visited.user.js) |
 | CumstNoPopunders | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-no-popunders.user.js) |
