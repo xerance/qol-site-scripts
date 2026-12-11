@@ -7,7 +7,8 @@
 #
 # Two checks, both offline and both quick:
 #   1. the versions printed in the docs match the scripts' @version headers;
-#   2. the "visited" scripts still ignore the mouse's back and forward buttons.
+#   2. the "visited" scripts still ignore the mouse's back and forward buttons;
+#   3. NiyaTags paints its groups in the order the settings board shows.
 #
 # Both read the working tree rather than what's staged, which is the same tree
 # you were just editing — a partial commit of a half-fixed file can still slip
@@ -31,6 +32,13 @@ if [ -f "$root/tools/side-button-test.js" ]; then
     node "$root/tools/side-button-test.js" || {
         echo "pre-commit: a visited script mishandles a mouse button (see above)." >&2
         echo "pre-commit: each one must take buttons 0 and 1 and nothing else." >&2
+        exit 1
+    }
+fi
+
+if [ -f "$root/tools/group-order-test.js" ]; then
+    node "$root/tools/group-order-test.js" || {
+        echo "pre-commit: NiyaTags group ordering is wrong (see above)." >&2
         exit 1
     }
 fi

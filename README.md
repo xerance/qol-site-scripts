@@ -101,7 +101,7 @@ shows how many of the languages are still on screen.
 | Script | Site | Version | |
 | --- | --- | --- | --- |
 | NiyaVisited | koakuma.moe / koakuma.si | 4.4.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js) |
-| NiyaTags | koakuma.moe / koakuma.si | 4.0.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
+| NiyaTags | koakuma.moe / koakuma.si | 4.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
 | F95Visited | f95zone.to | 1.1.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/f95-visited.user.js) |
 | CumstVisited | cum.st | 1.3.5 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-visited.user.js) |
 | CumstNoPopunders | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-no-popunders.user.js) |
@@ -132,7 +132,7 @@ changes nothing. `--check` reports drift without writing and exits non-zero. Not
 hand-listed — scripts are found by globbing `*.user.js` and matched to a README heading by
 their `@name`, so a new script is picked up as soon as it exists.
 
-To have this check and the one below run on every commit:
+To have this check and the two below run on every commit:
 
 ```sh
 cp tools/pre-commit .git/hooks/pre-commit
@@ -164,3 +164,19 @@ the stub link is wrong for that script, so a silent pass is reported as a failur
 being allowed through. `--before` runs the same cases against the copies in `HEAD`, so a fix
 sitting in the working tree can be checked against the behaviour it replaces. No network, no
 browser, and it never touches your own stored visits.
+
+### Testing group order
+
+NiyaTags treats the order of its groups as priority, with warn groups pinned above
+highlight groups, so the settings board reads top to bottom as the order a card is painted
+in. Reordering has to keep that true:
+
+```sh
+node tools/group-order-test.js
+```
+
+It lifts `sortGroups`, `moveGroupBefore`, `canNudge`, `nudgeGroup` and `precedence` straight
+out of `niya-tags.user.js` by name and runs them against a stub config, so the test can't
+drift from the shipped code. It covers the warn pin, a drag that the pin clamps, the arrows
+greying out at the edge of a kind, and that each accepted move saves exactly once. The drag
+handlers themselves are UI and aren't covered — only the move they ask for.

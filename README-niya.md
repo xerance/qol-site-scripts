@@ -240,7 +240,7 @@ account, under **Library → History**, which has its own *Clear* button.
 
 # NiyaTags (companion script)
 
-**Current version: 4.0.1**
+**Current version: 4.1.0**
 
 `niya-tags.user.js` is a **separate** userscript in this folder, independent of NiyaVisited
 so you can install and toggle it on its own. It colour-codes the tags you follow on
@@ -315,12 +315,46 @@ Clicking a tag's button (on a gallery page, or a chip in the settings window) op
   completion (`/api/v1/tags?filter[prefix]=`). Results show the namespace, how many
   galleries carry the tag, and whether you already follow it. Choose a destination group
   and press **＋** to follow and file in one go.
-- **The board:** an **Unsorted** row first, then one row per group. Each group row has a
-  colour swatch, an editable name, a **highlight / warn** toggle, a delete, and its tags
-  as chips — click a chip to move it. Deleting a group leaves its tags followed; they
-  just become unsorted.
+- **The board:** one row per group, strongest first, with **Unsorted** last. Each group
+  row carries its priority number, a drag handle, a colour swatch, an editable name, a
+  **highlight / warn** toggle, up and down arrows, a delete, and its tags as chips —
+  click a chip to move it. Deleting a group leaves its tags followed; they just become
+  unsorted.
 - A tag you've filed but have since unfollowed on the site shows **struck through**, with
   a note saying it won't appear on cards.
+
+### Priority: the board order is the answer
+
+A gallery often carries tags from more than one of your groups. The group **nearest the
+top of the board** wins: it colours the ring around the card, and its chips come first
+along the bottom of the cover. So the board reads top to bottom as the order a card is
+painted in — there is no second, invisible rule to remember.
+
+**Warn and highlight are two separate ladders**, under their own headings, each numbered
+from 1. Every warn group is ahead of every highlight group whatever the numbers say, so
+`Warn 2` still beats `Highlight 1`. The numbering is per kind because that is the only
+comparison a group can lose: a highlight group can never climb above a warn one, so
+calling the first highlight group "3" would describe the list rather than tell you
+anything you can act on. Warn numbers are tinted to keep the two runs distinct.
+
+Two ways to change the order within a ladder:
+
+- **Drag a row** by the handle (`⠇`) on its left. A blue line on the top or bottom edge
+  of the row you're over shows where it would land.
+- **The ▲ and ▼ arrows**, one step at a time. Same move, no pointer precision needed.
+
+A group **stays on its own ladder**. Drag a highlight up among the warns and it lands at
+the top of the highlights rather than above them; drag a warn group to the bottom and it
+stops at the end of the warns. The arrows grey out at those edges for the same reason.
+The one way to change ladders is the **highlight / warn** toggle, which moves the group
+to the bottom of the warns or the top of the highlights and renumbers both.
+
+A followed tag in no group is last of all, behind every group — which is why **Unsorted**
+sits at the bottom of the board and says so.
+
+> Why warn beats order: a warn group exists to stop you, and a flag you can bury by
+> dragging something above it isn't a flag. Order decides between groups of the same
+> kind, which is where it is actually ambiguous.
 
 ## Storage / clearing
 

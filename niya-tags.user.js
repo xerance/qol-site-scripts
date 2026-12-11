@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.0.1
+// @version      4.1.0
 // @description  Colour-codes the tags you follow on Koakuma (koakuma.moe / koakuma.si). The site owns which tags you follow; this groups them into highlight/warn groups with their own colours, chips them onto cards, restyles them on gallery pages, and lets you follow or unfollow straight from a gallery. No API key needed.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -93,6 +93,23 @@
         return 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     }
 
+    // Priority is the order of this list: when a gallery carries tags from
+    // several groups, the one nearest the front wins the card's ring. Warn
+    // groups always sit above highlight groups, so the list you read in
+    // settings is the order a card is painted in and there is no second,
+    // invisible rule to keep in your head. Drag a highlight above the warns
+    // and it lands just under the last of them instead.
+    //
+    // Stable: equal kinds keep the order they came in, so moving one group
+    // never shuffles the others.
+    function sortGroups(groups) {
+        const rank = g => (g && g.kind === 'warn' ? 0 : 1);
+        return groups
+            .map((g, i) => [g, i])
+            .sort((a, b) => (rank(a[0]) - rank(b[0])) || (a[1] - b[1]))
+            .map(pair => pair[0]);
+    }
+
     // Settings from storage, whatever shape they're in — including v2's
     // `kind: 'hi'` and v3's per-group `tags` arrays. Anything that isn't a warn
     // group is a highlight group; coerce rather than drop, or an old group keeps
@@ -121,6 +138,10 @@
                     color: g.color || PALETTE[0],
                 };
             });
+
+        // A config written before the order meant anything is put right here,
+        // once, on the way in — after which every write keeps the invariant.
+        out.groups = sortGroups(out.groups);
 
         if (legacyLabels.length && !out.migrated && !out.legacy) out.legacy = legacyLabels;
         if (out.legacy && !out.legacy.length) out.legacy = null;
@@ -372,10 +393,51 @@
     const groupById = id => cfg.groups.find(g => g.id === id) || null;
     const groupOfTag = id => groupById(cfg.assign[String(id)]);
 
-    // Warn groups outrank highlight groups; within a kind, higher in the list wins.
+    // Lower sorts first. sortGroups already keeps warn groups at the front, so
+    // the index alone would do; the kind term is kept as a brace against a
+    // config that reached us unsorted, and under the invariant the two agree.
+    // A tag in no group comes last, behind every group.
     function precedence(g) {
         if (!g) return 1e6;
         return (g.kind === 'warn' ? 0 : 1) * 1000 + cfg.groups.indexOf(g);
+    }
+
+    // Put `id` directly in front of `beforeId`, or last when that is null.
+    // Phrased as "before this group" rather than "at index n" because the
+    // list is rebuilt without the group first, which would shift every index
+    // after it and is exactly the arithmetic drag-and-drop gets wrong.
+    function moveGroupBefore(id, beforeId) {
+        const g = cfg.groups.find(x => x.id === id);
+        if (!g || id === beforeId) return false;
+        const list = cfg.groups.filter(x => x.id !== id);
+        const at = beforeId ? list.findIndex(x => x.id === beforeId) : -1;
+        if (at < 0) list.push(g); else list.splice(at, 0, g);
+        const sorted = sortGroups(list);
+        if (sorted.every((x, i) => x === cfg.groups[i])) return false;
+        cfg.groups = sorted;
+        saveCfg();
+        return true;
+    }
+
+    // One step up or down, by swapping with the neighbour. A swap across kinds
+    // would only be undone by sortGroups, so it is refused instead — which is
+    // what greys the arrow out at the edge of a kind.
+    function canNudge(g, delta) {
+        const i = cfg.groups.indexOf(g);
+        const j = i + delta;
+        return i >= 0 && j >= 0 && j < cfg.groups.length
+            && cfg.groups[j].kind === g.kind;
+    }
+
+    function nudgeGroup(g, delta) {
+        if (!canNudge(g, delta)) return false;
+        const i = cfg.groups.indexOf(g);
+        const list = cfg.groups.slice();
+        list[i] = list[i + delta];
+        list[i + delta] = g;
+        cfg.groups = sortGroups(list);
+        saveCfg();
+        return true;
     }
 
     function assignTag(tagId, groupId) {
@@ -796,6 +858,11 @@
                 (cfg.known[a] || a).localeCompare(cfg.known[b] || b));
         }
 
+        // Which column is in the air. Scoped to a render: a drop rebuilds the
+        // board, so a dragend arriving afterwards lands on a detached node and
+        // has nothing left to clean up.
+        let dragId = null;
+
         function renderBoard() {
             const host = $('.niyat-board');
             host.textContent = '';
@@ -823,9 +890,12 @@
                     kind.type = 'button';
                     kind.className = 'niyat-kind';
                     kind.textContent = g.kind === 'warn' ? 'warn' : 'highlight';
-                    kind.title = 'Warn groups outrank highlight groups for the card ring';
+                    kind.title = 'Warn groups sit above highlight groups, whatever the order';
                     kind.addEventListener('click', () => {
                         g.kind = g.kind === 'warn' ? 'highlight' : 'warn';
+                        // It has changed blocks, so it moves: to the end of the
+                        // warns, or the top of the highlights.
+                        cfg.groups = sortGroups(cfg.groups);
                         saveCfg();
                         renderBoard();
                     });
@@ -844,11 +914,109 @@
                         fillDest();
                     });
 
-                    head.append(sw, name, kind, del);
+                    // Each kind counts from one. A single run of numbers would
+                    // call the first highlight group "3", which is true of the
+                    // whole list and useless as advice: it can never be moved
+                    // above a warn group, so its own ladder is the only one it
+                    // competes on.
+                    const sameKind = cfg.groups.filter(x => x.kind === g.kind);
+                    const at = sameKind.indexOf(g);
+
+                    const rank = document.createElement('span');
+                    rank.className = 'niyat-rank niyat-rank-' + g.kind;
+                    rank.textContent = String(at + 1);
+                    rank.title = (g.kind === 'warn' ? 'Warn' : 'Highlight')
+                        + ' priority ' + (at + 1) + ' of ' + sameKind.length
+                        + (g.kind === 'warn' ? '' : ', behind every warn group');
+
+                    const grip = document.createElement('span');
+                    grip.className = 'niyat-grip';
+                    grip.textContent = '\u2807';
+                    grip.title = 'Drag to reorder';
+
+                    // The arrows are not decoration: dragging needs a pointer and
+                    // a steady hand, and these are the same move by keyboard.
+                    const mover = (glyph, delta, label) => {
+                        const b = document.createElement('button');
+                        b.type = 'button';
+                        b.className = 'niyat-move';
+                        b.textContent = glyph;
+                        b.disabled = !canNudge(g, delta);
+                        b.title = b.disabled
+                            ? (g.kind === 'warn' ? 'Already ' + label + ' of the warn groups'
+                                                 : 'Already ' + label + ' of the highlight groups')
+                            : 'Move ' + label.replace('first', 'up').replace('last', 'down');
+                        b.addEventListener('click', () => {
+                            if (nudgeGroup(g, delta)) renderBoard();
+                        });
+                        return b;
+                    };
+
+                    head.append(grip, rank, sw, name, kind,
+                                mover('\u25B2', -1, 'first'), mover('\u25BC', 1, 'last'), del);
+
+                    /*── dragging a column to a new place in the queue ──*/
+                    sec.draggable = true;
+                    sec.dataset.gid = g.id;
+                    // The colour well and the name box stay pointer tools; without
+                    // this, a click-and-wobble in either starts a drag instead of
+                    // opening the picker or placing the caret.
+                    sw.draggable = false;
+                    name.draggable = false;
+
+                    sec.addEventListener('dragstart', e => {
+                        dragId = g.id;
+                        sec.classList.add('niyat-dragging');
+                        if (e.dataTransfer) {
+                            e.dataTransfer.effectAllowed = 'move';
+                            // Firefox ignores a drag that carries no data at all.
+                            try { e.dataTransfer.setData('text/plain', g.id); } catch (err) { /* fine */ }
+                        }
+                    });
+                    sec.addEventListener('dragend', () => {
+                        dragId = null;
+                        sec.classList.remove('niyat-dragging');
+                        for (const c of host.querySelectorAll('.niyat-col')) {
+                            c.classList.remove('niyat-drop-above', 'niyat-drop-below');
+                        }
+                    });
+                    sec.addEventListener('dragover', e => {
+                        if (!dragId || dragId === g.id) return;
+                        e.preventDefault();                 // this is a valid target
+                        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+                        const box = sec.getBoundingClientRect();
+                        const above = e.clientY < box.top + box.height / 2;
+                        sec.classList.toggle('niyat-drop-above', above);
+                        sec.classList.toggle('niyat-drop-below', !above);
+                    });
+                    sec.addEventListener('dragleave', () => {
+                        sec.classList.remove('niyat-drop-above', 'niyat-drop-below');
+                    });
+                    sec.addEventListener('drop', e => {
+                        if (!dragId || dragId === g.id) return;
+                        e.preventDefault();
+                        const box = sec.getBoundingClientRect();
+                        const above = e.clientY < box.top + box.height / 2;
+                        // Dropped on the lower half means "after this one", which is
+                        // the same as "before whatever follows it" — and before
+                        // nothing at all when this is the last group.
+                        const here = cfg.groups.findIndex(x => x.id === g.id);
+                        const next = cfg.groups[here + 1];
+                        const beforeId = above ? g.id : (next ? next.id : null);
+                        const moved = moveGroupBefore(dragId, beforeId);
+                        dragId = null;
+                        if (moved) { renderBoard(); fillDest(); }
+                        else { renderBoard(); }   // snapped back; redraw to clear the marks
+                    });
                 } else {
                     const h = document.createElement('h4');
                     h.textContent = title;
                     head.appendChild(h);
+                    const note = document.createElement('span');
+                    note.className = 'niyat-kind';
+                    note.textContent = 'always last';
+                    note.title = 'A followed tag in no group chips in grey, behind every group.';
+                    head.appendChild(note);
                 }
                 sec.appendChild(head);
 
@@ -876,8 +1044,41 @@
                 host.appendChild(sec);
             };
 
+            const h4 = document.createElement('h4');
+            h4.textContent = 'Groups, strongest first';
+            host.appendChild(h4);
+
+            const hint = document.createElement('p');
+            hint.className = 'niyat-hint';
+            hint.textContent = 'When a gallery carries tags from more than one group, the '
+                + 'group highest here wins the ring around the card, and its chips come '
+                + 'first along the bottom. Warn and highlight are two separate ladders, '
+                + 'each counting from 1: every warn group is ahead of every highlight '
+                + 'group, whatever their numbers. Drag a column by its handle, or use '
+                + 'the arrows \u2014 either way a group stays on its own ladder.';
+            host.appendChild(hint);
+
+            // The list is already warn-then-highlight, so a heading at each
+            // change of kind splits it into the two ladders without reordering
+            // anything. A kind with no groups gets no heading.
+            let shown = null;
+            for (const g of cfg.groups) {
+                if (g.kind !== shown) {
+                    shown = g.kind;
+                    const bh = document.createElement('div');
+                    bh.className = 'niyat-blockhead';
+                    const what = document.createElement('strong');
+                    what.textContent = g.kind === 'warn' ? 'Warn' : 'Highlight';
+                    const note = document.createElement('span');
+                    note.textContent = g.kind === 'warn'
+                        ? 'ahead of every highlight group'
+                        : 'only once no warn group matches';
+                    bh.append(what, note);
+                    host.appendChild(bh);
+                }
+                column(g.name, g);
+            }
             column('Unsorted', null);
-            for (const g of cfg.groups) column(g.name, g);
 
             const add = document.createElement('button');
             add.type = 'button';
@@ -890,6 +1091,9 @@
                     name: 'Group ' + (cfg.groups.length + 1),
                     color: PALETTE[cfg.groups.length % PALETTE.length],
                 });
+                // A new highlight group goes last, which sortGroups already
+                // agrees with — run it anyway so there is one way in.
+                cfg.groups = sortGroups(cfg.groups);
                 saveCfg();
                 renderBoard();
                 fillDest();
@@ -1284,8 +1488,44 @@
             flex: 1; min-width: 0; padding: 6px 8px; border-radius: 5px;
             border: 1px solid #3a3a42; background: #101014; color: inherit;
         }
-        .niyat-col { border: 1px solid #262630; border-radius: 7px; padding: 7px 9px; margin-bottom: 8px; }
+        .niyat-col { border: 1px solid #262630; border-radius: 7px; padding: 7px 9px;
+                     margin-bottom: 8px; background: #17171b; }
         .niyat-col-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+        /*── reordering the groups ──*/
+        .niyat-grip {
+            cursor: grab; color: #70707c; font-size: 15px; line-height: 1;
+            padding: 0 1px; user-select: none;
+        }
+        .niyat-col:active .niyat-grip { cursor: grabbing; }
+        .niyat-rank {
+            min-width: 17px; height: 17px; border-radius: 50%; flex: none;
+            display: inline-flex; align-items: center; justify-content: center;
+            background: #262630; color: #9a9aa5;
+            font: 700 10px/1 system-ui, sans-serif;
+        }
+        /* Warn numbers read a little hotter, so the two ladders don't look like
+           one run of numbers that happens to restart. */
+        .niyat-rank-warn { background: #3a2626; color: #ffb4a8; }
+        .niyat-blockhead {
+            display: flex; align-items: baseline; gap: 7px;
+            margin: 10px 0 5px; padding-bottom: 3px;
+            border-bottom: 1px solid #262630;
+        }
+        .niyat-blockhead strong {
+            font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+        }
+        .niyat-blockhead span { font-size: 11px; color: #70707c; }
+        .niyat-blockhead:first-of-type { margin-top: 2px; }
+        /* Narrow, because two of them ride in every column head. */
+        .niyat-move { padding: 2px 5px !important; font-size: 10px; line-height: 1; }
+        .niyat-move:disabled { opacity: 0.3; cursor: default; }
+        /* The column being dragged stays visible but clearly lifted out. */
+        .niyat-col.niyat-dragging { opacity: 0.4; }
+        /* Where it would land, drawn on the column it is over rather than as a
+           separate line, which would reflow the board under the pointer. */
+        .niyat-col.niyat-drop-above { box-shadow: inset 0 3px 0 0 #6cb6ff; }
+        .niyat-col.niyat-drop-below { box-shadow: inset 0 -3px 0 0 #6cb6ff; }
         .niyat-col-head h4 { margin: 0; }
         .niyat-gname { padding: 4px 6px; border-radius: 5px; border: 1px solid #3a3a42;
                        background: #101014; color: inherit; width: 150px; }
