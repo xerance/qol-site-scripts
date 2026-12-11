@@ -1,6 +1,6 @@
 # NiyaVisited
 
-**Current version: 4.6.0**
+**Current version: 4.6.1**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged

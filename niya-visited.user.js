@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.6.0
+// @version      4.6.1
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -991,8 +991,14 @@
             position: relative;
             display: inline-block;
             flex: none;
-            font: 12px/1 system-ui, sans-serif;
-            letter-spacing: 1px;
+            /* Bigger than the page count above it, not matched to it: the
+               count is a detail you read if you care, the score is the thing
+               worth seeing from across a grid. A fixed size, unlike the tick,
+               which scales at 34% of the cover — percentages mean the
+               container's width for a width and the parent's size for a
+               font-size, so the same trick does not carry over here. */
+            font: 17px/1 system-ui, sans-serif;
+            letter-spacing: 2px;
             color: rgba(255, 255, 255, 0.32);
             text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
             pointer-events: none;
@@ -1009,6 +1015,9 @@
         .niya-stars-on::before { content: '★★★★★'; }
         /* No tick to sit under: the corner nothing else is using. */
         .niya-stars-corner { position: absolute; left: 7px; bottom: 9px; z-index: 2; }
+        /* A touch smaller out in the corner, where it sits against the art
+           rather than under the tick and has no stack to hold its own in. */
+        .niya-stars-corner { font-size: 15px; }
         /* Moved onto the cover, so the site's own line would only repeat it —
            unless you would rather have both, which is what the second class is
            for. With the stars off entirely the line is all there is, so the
