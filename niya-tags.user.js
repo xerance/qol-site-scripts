@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.1.1
+// @version      4.2.0
 // @description  Colour-codes the tags you follow on Koakuma (koakuma.moe / koakuma.si). The site owns which tags you follow; this groups them into highlight/warn groups with their own colours, chips them onto cards, restyles them on gallery pages, and lets you follow or unfollow straight from a gallery. No API key needed.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -660,7 +660,10 @@
     /*───────────────────────────────────────────────────────────────────────╗
     │  The per-tag menu                                                        │
     ╚───────────────────────────────────────────────────────────────────────*/
-    function openTagMenu(anchor, tagId, label) {
+    // `onDone` runs after an action has gone through and the page has been
+    // repainted — the search results use it to catch up with a tag that has
+    // just been followed or filed from one of their own rows.
+    function openTagMenu(anchor, tagId, label, onDone) {
         document.querySelectorAll('.niyat-menu').forEach(m => m.remove());
 
         const menu = document.createElement('div');
@@ -693,6 +696,7 @@
                 await fn();
                 menu.remove();
                 repaintAll();
+                if (onDone) onDone();
             });
             menu.appendChild(row);
             return row;
@@ -796,11 +800,10 @@
                     <section class="niyat-sec">
                         <h4>Follow a tag</h4>
                         <p class="niyat-hint">Following is the site's own list, shared with every
-                           browser you sign in from. Pick a group and the tag is followed and
-                           coloured in one go.</p>
+                           browser you sign in from. Press <strong>＋</strong> on a result and pick
+                           a group: the tag is followed and coloured in one go.</p>
                         <div class="niyat-row">
                             <input type="text" class="niyat-search" placeholder="Start typing a tag…" autocomplete="off">
-                            <select class="niyat-dest"></select>
                         </div>
                         <div class="niyat-results"></div>
                     </section>
@@ -885,7 +888,7 @@
                     name.type = 'text';
                     name.value = g.name;
                     name.className = 'niyat-gname';
-                    name.addEventListener('change', () => { g.name = name.value; saveCfg(); fillDest(); });
+                    name.addEventListener('change', () => { g.name = name.value; saveCfg(); });
 
                     const kind = document.createElement('button');
                     kind.type = 'button';
@@ -912,7 +915,6 @@
                         cfg.groups = cfg.groups.filter(x => x.id !== g.id);
                         saveCfg();
                         renderBoard();
-                        fillDest();
                     });
 
                     // Each kind counts from one. A single run of numbers would
@@ -1004,10 +1006,11 @@
                         const here = cfg.groups.findIndex(x => x.id === g.id);
                         const next = cfg.groups[here + 1];
                         const beforeId = above ? g.id : (next ? next.id : null);
-                        const moved = moveGroupBefore(dragId, beforeId);
+                        moveGroupBefore(dragId, beforeId);
                         dragId = null;
-                        if (moved) { renderBoard(); fillDest(); }
-                        else { renderBoard(); }   // snapped back; redraw to clear the marks
+                        // Either way: the board redraws, which also clears the
+                        // edge marks a snapped-back drag leaves behind.
+                        renderBoard();
                     });
                 } else {
                     const h = document.createElement('h4');
@@ -1104,7 +1107,6 @@
                 cfg.groups = sortGroups(cfg.groups);
                 saveCfg();
                 renderBoard();
-                fillDest();
             });
             host.appendChild(add);
         }
@@ -1154,43 +1156,30 @@
                 const add = document.createElement('button');
                 add.type = 'button';
                 add.textContent = '＋';
-                add.title = 'Follow and add to the chosen group';
-                add.addEventListener('click', async () => {
-                    add.disabled = true;
+                add.title = 'Follow and file this tag';
+                add.addEventListener('click', () => {
+                    // Remember the label first: the menu's heading and the chip
+                    // the board is about to draw both read it out of cfg.known.
                     noteLabel(item.id, item.label);
-                    if (!isFollowed(item.id)) {
-                        if (!(await followTags([item.id]))) {
-                            setStatus(lastTrouble || 'Could not follow that tag.');
-                            add.disabled = false;
-                            return;
-                        }
-                    }
-                    const dest = $('.niyat-dest').value;
-                    assignTag(item.id, dest || '');
-                    setStatus(item.label + ' followed' + (dest ? ' and filed' : '') + '.');
-                    renderBoard();
-                    add.disabled = false;
+                    // The same menu this tag gets on a gallery page: every group
+                    // in its own colour, and picking one follows the tag first if
+                    // it needs it. The dropdown this replaces asked where the tag
+                    // should land before you had found it — and offered a list of
+                    // names with no colours, which is the one thing the groups are
+                    // actually told apart by.
+                    openTagMenu(add, item.id, item.label, () => {
+                        const g = groupOfTag(item.id);
+                        setStatus(!isFollowed(item.id) ? item.label + ' is not followed.'
+                            : g ? item.label + ' is in ' + g.name + '.'
+                                : item.label + ' is followed, unsorted.');
+                        // Ask the site again rather than patch the row: the
+                        // gallery count and the followed mark both came from it.
+                        runSearch(search.value.trim());
+                    });
                 });
                 row.appendChild(add);
                 box.appendChild(row);
             }
-        }
-
-        function fillDest() {
-            const sel = $('.niyat-dest');
-            const keep = sel.value;
-            sel.textContent = '';
-            const none = document.createElement('option');
-            none.value = '';
-            none.textContent = 'Unsorted';
-            sel.appendChild(none);
-            for (const g of cfg.groups) {
-                const o = document.createElement('option');
-                o.value = g.id;
-                o.textContent = g.name;
-                sel.appendChild(o);
-            }
-            if (keep) sel.value = keep;
         }
 
         /*── carrying v3 over ──*/
@@ -1330,14 +1319,12 @@
             repaintAll();
             renderMigration();
             renderBoard();
-            fillDest();
             setStatus('Groups and colours deleted. Your followed tags are untouched.');
         });
 
-        modalRefresh = () => { renderMigration(); renderBoard(); fillDest(); };
+        modalRefresh = () => { renderMigration(); renderBoard(); };
         renderMigration();
         renderBoard();
-        fillDest();
 
         // A listing with cards but no tags on any of them is the one site setting
         // this whole script depends on being turned off.
@@ -1563,8 +1550,7 @@
         }
         .niyat-row button { background: none; border: 1px solid #3a3a42; color: inherit;
                             border-radius: 5px; padding: 4px 10px; cursor: pointer; }
-        .niyat-row select { background: #101014; border: 1px solid #3a3a42; color: inherit;
-                            border-radius: 5px; padding: 4px 6px; }
+
     `;
     (document.head || document.documentElement).appendChild(style);
 

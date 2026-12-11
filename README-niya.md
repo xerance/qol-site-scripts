@@ -240,7 +240,7 @@ account, under **Library → History**, which has its own *Clear* button.
 
 # NiyaTags (companion script)
 
-**Current version: 4.1.1**
+**Current version: 4.2.0**
 
 `niya-tags.user.js` is a **separate** userscript in this folder, independent of NiyaVisited
 so you can install and toggle it on its own. It colour-codes the tags you follow on
@@ -289,7 +289,8 @@ server already printed — so a stale or unreadable copy costs nothing on screen
 
 ### The per-tag menu
 
-Clicking a tag's button (on a gallery page, or a chip in the settings window) opens a menu:
+One menu does all the filing, wherever you meet a tag — its button on a gallery page, its
+chip in the settings window, or **＋** on a search result:
 
 - **Pick a group** — files the tag there, and follows it first if it isn't followed yet.
   That is the one-click path: follow and colour in a single action. Picking the group it's
@@ -313,12 +314,14 @@ Clicking a tag's button (on a gallery page, or a chip in the settings window) op
   `cat`=category, `cos`=cosplayer.
 - **Follow a tag:** type two or more characters and the picker queries the site's own tag
   completion (`/api/v1/tags?filter[prefix]=`). Results show the namespace, how many
-  galleries carry the tag, and whether you already follow it. Choose a destination group
-  and press **＋** to follow and file in one go.
+  galleries carry the tag, and whether you already follow it. Press **＋** on a result for
+  [the per-tag menu](#the-per-tag-menu) — the same one a tag gets on a gallery page, with
+  every group in its own colour — and pick where it goes. The result line then re-reads
+  itself from the site, so its *followed* mark is never a guess.
 - **The board:** **Unsorted** first — the tags you follow but haven't filed, with a count
   in its heading and `bottom priority` beside it — then one row per group, strongest
-  first. Each group
-  row carries its priority number, a drag handle, a colour swatch, an editable name, a
+  first. Each group row carries its priority number, a drag handle, a colour swatch, an
+  editable name, a
   **highlight / warn** toggle, up and down arrows, a delete, and its tags as chips —
   click a chip to move it. Deleting a group leaves its tags followed; they just become
   unsorted.
