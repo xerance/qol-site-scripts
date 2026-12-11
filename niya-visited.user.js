@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.6.2
+// @version      4.6.3
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -450,6 +450,13 @@
             if (!layer) return;
             solo = document.createElement('div');
             solo.className = 'niya-rate-solo';
+            // The same two things a stamp puts above its stars, kept and
+            // hidden. Centring the stars on their own put them higher than a
+            // stamped card's, which is wrong in a grid where the eye expects
+            // one line. Working the offset out in CSS would mean knowing the
+            // tick's height, and that is a percentage of the cover; letting
+            // the real elements hold the space is exact at any size.
+            solo.innerHTML = TICK_SVG + '<span class="niya-stamp-n">&nbsp;</span>';
             layer.appendChild(solo);
         }
         const home = stamp || solo;
@@ -973,7 +980,7 @@
            SVG so it scales with the cover instead of being one fixed size for
            a thumbnail and a full-width card alike, and it steps aside on hover
            so it is never in the way of the art underneath. */
-        .niya-stamp {
+        .niya-stamp, .niya-rate-solo {
             position: absolute;
             inset: 0;
             z-index: 2;
@@ -985,7 +992,7 @@
             pointer-events: none;
             transition: opacity 0.15s ease;
         }
-        .niya-stamp svg {
+        .niya-stamp svg, .niya-rate-solo svg {
             width: 34%;
             min-width: 30px;
             max-width: 76px;
@@ -997,7 +1004,7 @@
             color: #fff;
             text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
         }
-        article:hover .niya-stamp { opacity: 0; }
+        article:hover .niya-stamp, article:hover .niya-rate-solo { opacity: 0; }
 
         /* Two rows of the same five stars, the gold one clipped to the score,
            which is the only way to draw half a star without an image or a
@@ -1012,7 +1019,7 @@
                which scales at 34% of the cover — percentages mean the
                container's width for a width and the parent's size for a
                font-size, so the same trick does not carry over here. */
-            font: 17px/1 system-ui, sans-serif;
+            font: 20px/1 system-ui, sans-serif;
             letter-spacing: 2px;
             /* The empty stars have to survive whatever the cover is: at 0.32
                white they disappeared into pale artwork, and "two and a half"
@@ -1035,20 +1042,12 @@
         }
         .niya-stars-on::before { content: '★★★★★'; }
         /* No tick to sit under: the corner nothing else is using. */
-        /* The stamp's geometry without the stamp: a rated gallery you have not
-           finished puts its stars where the tick would be, and steps aside on
-           hover for the same reason the tick does. */
-        .niya-rate-solo {
-            position: absolute;
-            inset: 0;
-            z-index: 2;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            pointer-events: none;
-            transition: opacity 0.15s ease;
-        }
-        article:hover .niya-rate-solo { opacity: 0; }
+        /* A rated gallery you have not finished has no tick and no page count,
+           but still holds the space for both, so its stars land on the same
+           line as a stamped card's. visibility rather than display: these have
+           to take up room, which is the entire reason they are here. */
+        .niya-rate-solo > svg,
+        .niya-rate-solo > .niya-stamp-n { visibility: hidden; }
         /* Moved onto the cover, so the site's own line would only repeat it —
            unless you would rather have both, which is what the second class is
            for. With the stars off entirely the line is all there is, so the
