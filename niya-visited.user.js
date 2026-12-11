@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.6.1
+// @version      4.6.2
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -415,14 +415,22 @@
         return isFinite(score) && score > 0 ? Math.min(score, 5) : null;
     }
 
-    // Under the tick when there is one, so the two read as one stack; bottom
-    // left when there is not, which is the only corner nothing else claims —
-    // the badges are top right and the site's progress bar is the bottom edge.
+    // Under the tick when there is one, so the two read as one stack. With no
+    // tick, in the middle of the cover where the tick would have been — the
+    // same place, so there is one spot to look at rather than one per state.
+    //
+    // Not a corner. A corner looks free in the DOM and is not: the age mark and
+    // the artist's name on these covers are painted into the image itself, so
+    // nothing can be measured and which corner is clear changes with the art.
+    // The middle has the same problem, except the stamp already answers it —
+    // it steps aside on hover — and this borrows that answer.
     function markRating(card) {
         const score = cfg.coverRating ? cardRating(card) : null;
         let el = card.querySelector('.niya-stars');
         if (score == null) {
             if (el) el.remove();
+            const empty = card.querySelector('.niya-rate-solo');
+            if (empty) empty.remove();
             if (card.classList.contains('niya-rated')) card.classList.remove('niya-rated');
             return;
         }
@@ -433,12 +441,19 @@
             el.appendChild(document.createElement('span')).className = 'niya-stars-on';
         }
         const stamp = card.querySelector('.niya-stamp');
-        const home = stamp || overlayOf(card);
-        if (!home) return;
-        const corner = !stamp;
-        if (el.classList.contains('niya-stars-corner') !== corner) {
-            el.classList.toggle('niya-stars-corner', corner);
+        let solo = card.querySelector('.niya-rate-solo');
+        // The tick's own stack wins whenever there is one, so the holder that
+        // stands in for it goes away rather than sitting behind it.
+        if (stamp && solo) { solo.remove(); solo = null; }
+        if (!stamp && !solo) {
+            const layer = overlayOf(card);
+            if (!layer) return;
+            solo = document.createElement('div');
+            solo.className = 'niya-rate-solo';
+            layer.appendChild(solo);
         }
+        const home = stamp || solo;
+        if (!home) return;
         // Last child either way: inside the stamp that is the row under the
         // page count, and the stamp is a flex column, so nothing has to know
         // how tall the tick is.
@@ -999,8 +1014,14 @@
                font-size, so the same trick does not carry over here. */
             font: 17px/1 system-ui, sans-serif;
             letter-spacing: 2px;
-            color: rgba(255, 255, 255, 0.32);
-            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+            /* The empty stars have to survive whatever the cover is: at 0.32
+               white they disappeared into pale artwork, and "two and a half"
+               with nothing behind it does not say out of how many. Brighter,
+               and both halves get a hard dark outline so the shape holds on
+               light art as well as dark. The tick's own stack never needed
+               this because a finished cover is greyed out under it. */
+            color: rgba(255, 255, 255, 0.72);
+            text-shadow: 0 0 2px rgba(0, 0, 0, 0.95), 0 1px 3px rgba(0, 0, 0, 0.75);
             pointer-events: none;
         }
         .niya-stars::before { content: '★★★★★'; }
@@ -1014,10 +1035,20 @@
         }
         .niya-stars-on::before { content: '★★★★★'; }
         /* No tick to sit under: the corner nothing else is using. */
-        .niya-stars-corner { position: absolute; left: 7px; bottom: 9px; z-index: 2; }
-        /* A touch smaller out in the corner, where it sits against the art
-           rather than under the tick and has no stack to hold its own in. */
-        .niya-stars-corner { font-size: 15px; }
+        /* The stamp's geometry without the stamp: a rated gallery you have not
+           finished puts its stars where the tick would be, and steps aside on
+           hover for the same reason the tick does. */
+        .niya-rate-solo {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            transition: opacity 0.15s ease;
+        }
+        article:hover .niya-rate-solo { opacity: 0; }
         /* Moved onto the cover, so the site's own line would only repeat it —
            unless you would rather have both, which is what the second class is
            for. With the stars off entirely the line is all there is, so the

@@ -1,6 +1,6 @@
 # NiyaVisited
 
-**Current version: 4.6.1**
+**Current version: 4.6.2**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
@@ -74,8 +74,13 @@ line *is* your rating, not the site's average, which never appears on a card at 
 
 - **Under the tick**, on a gallery you have finished, so the tick, the page count and the
   stars read as one stack.
-- **Bottom left of the cover** on anything else — the only corner nothing else claims,
-  with the badges at top right and the site's progress bar along the bottom edge.
+- **In the middle of the cover** on anything else — where the tick would have been, so
+  there is one place to look rather than one per state. Like the tick, it steps aside
+  while you hover.
+
+Not a corner, which was the first attempt and was wrong: the age mark and the artist's
+name on these covers are painted into the image rather than being elements, so nothing can
+measure them and which corner is clear changes with the artwork.
 
 Halves are exact: the stars are two copies of `★★★★★`, a dim one and a gold one clipped to
 the score, so 4.5 is four and a half rather than rounded to either side.
