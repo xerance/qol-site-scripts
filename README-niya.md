@@ -240,7 +240,7 @@ account, under **Library → History**, which has its own *Clear* button.
 
 # NiyaTags (companion script)
 
-**Current version: 4.0.0**
+**Current version: 4.0.1**
 
 `niya-tags.user.js` is a **separate** userscript in this folder, independent of NiyaVisited
 so you can install and toggle it on its own. It colour-codes the tags you follow on

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.0.0
+// @version      4.0.1
 // @description  Colour-codes the tags you follow on Koakuma (koakuma.moe / koakuma.si). The site owns which tags you follow; this groups them into highlight/warn groups with their own colours, chips them onto cards, restyles them on gallery pages, and lets you follow or unfollow straight from a gallery. No API key needed.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -1204,7 +1204,10 @@
             white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
         }
         .niyat-chip-unsorted { color: #f4f4f6; font-weight: 500; }
+        /* The same chip as on a card, a little roomier: in settings it is a
+           click target that opens the tag menu, not just a label. */
         .niyat-chip-sm { cursor: pointer; pointer-events: auto; border: 0;
+                         padding: 3px 7px; border-radius: 4px;
                          font: 700 11px/1.5 system-ui, sans-serif; }
         .niyat-chip-lost { opacity: 0.45; text-decoration: line-through; }
         .niyat-add {
@@ -1297,7 +1300,13 @@
                                cursor: pointer; font-size: 15px; }
         .niyat-ns { font-size: 10px; text-transform: uppercase; color: #9a9aa5;
                     border: 1px solid #3a3a42; border-radius: 3px; padding: 0 4px; }
-        .niyat-col button, .niyat-foot button {
+        /* The column's own controls: the kind toggle and the delete cross.
+           A tag chip is a button in here too, and it is not one of these —
+           it carries its group's colour and needs the dark text that goes
+           with it, the same text a chip on a card gets. Without the :not()
+           this rule's extra specificity repainted it white and gave it a
+           border, so the chip in settings looked nothing like the real one. */
+        .niyat-col button:not(.niyat-chip), .niyat-foot button {
             background: none; border: 1px solid #3a3a42; color: inherit;
             border-radius: 5px; padding: 4px 8px; cursor: pointer;
         }
