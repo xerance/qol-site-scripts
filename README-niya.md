@@ -240,7 +240,7 @@ account, under **Library → History**, which has its own *Clear* button.
 
 # NiyaTags (companion script)
 
-**Current version: 4.1.0**
+**Current version: 4.1.1**
 
 `niya-tags.user.js` is a **separate** userscript in this folder, independent of NiyaVisited
 so you can install and toggle it on its own. It colour-codes the tags you follow on
@@ -315,7 +315,9 @@ Clicking a tag's button (on a gallery page, or a chip in the settings window) op
   completion (`/api/v1/tags?filter[prefix]=`). Results show the namespace, how many
   galleries carry the tag, and whether you already follow it. Choose a destination group
   and press **＋** to follow and file in one go.
-- **The board:** one row per group, strongest first, with **Unsorted** last. Each group
+- **The board:** **Unsorted** first — the tags you follow but haven't filed, with a count
+  in its heading and `bottom priority` beside it — then one row per group, strongest
+  first. Each group
   row carries its priority number, a drag handle, a colour swatch, an editable name, a
   **highlight / warn** toggle, up and down arrows, a delete, and its tags as chips —
   click a chip to move it. Deleting a group leaves its tags followed; they just become
@@ -349,8 +351,10 @@ stops at the end of the warns. The arrows grey out at those edges for the same r
 The one way to change ladders is the **highlight / warn** toggle, which moves the group
 to the bottom of the warns or the top of the highlights and renumbers both.
 
-A followed tag in no group is last of all, behind every group — which is why **Unsorted**
-sits at the bottom of the board and says so.
+A followed tag in no group is last of all, behind every group. **Unsorted** still sits at
+the *top* of the board, because it is the pile of work rather than a rung on a ladder:
+its heading counts what is left to file, and `bottom priority` beside it says where those
+tags come on a card. Position in the board is priority for groups only.
 
 > Why warn beats order: a warn group exists to stop you, and a flag you can bury by
 > dragging something above it isn't a flag. Order decides between groups of the same

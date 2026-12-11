@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.1.0
+// @version      4.1.1
 // @description  Colour-codes the tags you follow on Koakuma (koakuma.moe / koakuma.si). The site owns which tags you follow; this groups them into highlight/warn groups with their own colours, chips them onto cards, restyles them on gallery pages, and lets you follow or unfollow straight from a gallery. No API key needed.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -870,6 +870,7 @@
             const column = (title, g) => {
                 const sec = document.createElement('div');
                 sec.className = 'niyat-col';
+                const ids = tagsOfGroup(g ? g.id : null);
 
                 const head = document.createElement('div');
                 head.className = 'niyat-col-head';
@@ -1010,19 +1011,22 @@
                     });
                 } else {
                     const h = document.createElement('h4');
-                    h.textContent = title;
+                    // The count is the point of this column: it is the pile left
+                    // to file, so say how big it is without making anyone count
+                    // chips.
+                    h.textContent = ids.length ? title + ' (' + ids.length + ')' : title;
                     head.appendChild(h);
                     const note = document.createElement('span');
-                    note.className = 'niyat-kind';
-                    note.textContent = 'always last';
-                    note.title = 'A followed tag in no group chips in grey, behind every group.';
+                    note.className = 'niyat-kind niyat-bottom';
+                    note.textContent = 'bottom priority';
+                    note.title = 'Followed tags you have not filed yet. They chip in grey, '
+                        + 'behind every group, however the groups below are ordered.';
                     head.appendChild(note);
                 }
                 sec.appendChild(head);
 
                 const body = document.createElement('div');
                 body.className = 'niyat-gtags';
-                const ids = tagsOfGroup(g ? g.id : null);
                 if (!ids.length) {
                     const empty = document.createElement('span');
                     empty.className = 'niyat-empty';
@@ -1043,6 +1047,11 @@
                 }
                 host.appendChild(sec);
             };
+
+            // First, because it is the queue of work: the tags you follow and
+            // have not given a meaning to yet. Its priority is the lowest there
+            // is, which its head says rather than its position.
+            column('Unsorted', null);
 
             const h4 = document.createElement('h4');
             h4.textContent = 'Groups, strongest first';
@@ -1078,7 +1087,6 @@
                 }
                 column(g.name, g);
             }
-            column('Unsorted', null);
 
             const add = document.createElement('button');
             add.type = 'button';
@@ -1530,6 +1538,9 @@
         .niyat-gname { padding: 4px 6px; border-radius: 5px; border: 1px solid #3a3a42;
                        background: #101014; color: inherit; width: 150px; }
         .niyat-kind { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+        /* Not a kind you can toggle, so it is dimmer than the warn/highlight
+           button it sits in the same slot as. */
+        .niyat-bottom { color: #70707c; }
         .niyat-gtags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 7px; }
         .niyat-empty { font-size: 12px; color: #70707c; }
         .niyat-lost { margin-top: 6px; font-size: 11px; color: #ffcc77; }
