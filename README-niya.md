@@ -1,6 +1,6 @@
 # NiyaVisited
 
-**Current version: 4.5.1**
+**Current version: 4.6.0**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
@@ -65,6 +65,25 @@ Since 4.1 each fact gets its own badge, stacked in the corner of the cover:
 | `📖 14/71` | your account | Koakuma says you read to page 14 of 71 |
 | `✓ 71` | your account | Koakuma says you read all 71 pages |
 | `⬆ NEW` | both | the gallery itself changed since you looked |
+
+### Your own rating, on the cover
+
+Koakuma prints the rating you gave a gallery as a line of text under its title. With
+**Show your own rating on the cover** on (the default), that line is hidden and the score
+appears as stars instead:
+
+- **Under the tick**, on a gallery you have finished, so the tick, the page count and the
+  stars read as one stack.
+- **Bottom left of the cover** on anything else — the only corner nothing else claims,
+  with the badges at top right and the site's progress bar along the bottom edge.
+
+Halves are exact: the stars are two copies of `★★★★★`, a dim one and a gold one clipped to
+the score, so 4.5 is four and a half rather than rounded to either side.
+
+This costs no requests — the number is already on the card. The **average** rating is a
+different matter: it is not on cards at all, only on a gallery's own page, so showing it
+would mean one fetch per card. That is the per-gallery queue v4 deleted, and it is not
+coming back for a number.
 
 A card can carry `👁 3d` and `📖 14/71` at once, or either alone — you can read something
 on your phone without ever opening it in this browser, and you can open fifty galleries

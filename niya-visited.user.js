@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.5.1
+// @version      4.6.0
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -51,7 +51,8 @@
     │    thing, so this is only about how loud it is.                           │
     ╚───────────────────────────────────────────────────────────────────────*/
     const DEFAULT_CFG = { v: 2, splitBadges: true, trackUpdates: true,
-                          tintVisited: true, fadeFinished: true, doneStamp: true };
+                          tintVisited: true, fadeFinished: true, doneStamp: true,
+                          coverRating: true };
 
     function normalizeCfg(raw) {
         const out = Object.assign({}, DEFAULT_CFG,
@@ -86,6 +87,7 @@
         out.tintVisited   = out.tintVisited   !== false;
         out.doneStamp     = out.doneStamp     !== false;
         out.fadeFinished  = out.fadeFinished  !== false;
+        out.coverRating   = out.coverRating   !== false;
         return out;
     }
 
@@ -98,6 +100,9 @@
         root.classList.toggle('niya-no-tint', !cfg.tintVisited);
         root.classList.toggle('niya-no-stamp', !cfg.doneStamp);
         root.classList.toggle('niya-no-fade', !cfg.fadeFinished);
+        // The class hides the site's own rating line. It is only right to hide
+        // it while the stars are up on the cover saying the same thing.
+        root.classList.toggle('niya-no-cover-rating', !cfg.coverRating);
     }
 
     function saveCfg() {
@@ -382,6 +387,63 @@
         return layer;
     }
 
+    /*── your own rating ─────────────────────────────────────────────────────
+     |  The site prints it on a card you have rated and on no other, as a line
+     |  under the title: "You rated it 4.5", with the words themselves in an
+     |  sr-only span so that stripping them leaves the number. The same shape
+     |  as the "(you follow it)" note NiyaTags has to strip off a tag title.
+     |
+     |  So this costs nothing. The average rating is a different matter: it is
+     |  not on the card at all, only on the gallery's own page, so putting that
+     |  up here would mean a request per card — which is the queue this script
+     |  does not have and is better for not having.
+     ────────────────────────────────────────────────────────────────────────*/
+    function cardRating(card) {
+        const el = card.querySelector('[title="Your rating"]');
+        if (!el) return null;
+        let text = el.textContent || '';
+        for (const sr of el.querySelectorAll('.sr-only')) {
+            text = text.replace(sr.textContent, ' ');
+        }
+        const score = parseFloat(text.trim());
+        return isFinite(score) && score > 0 ? Math.min(score, 5) : null;
+    }
+
+    // Under the tick when there is one, so the two read as one stack; bottom
+    // left when there is not, which is the only corner nothing else claims —
+    // the badges are top right and the site's progress bar is the bottom edge.
+    function markRating(card) {
+        const score = cfg.coverRating ? cardRating(card) : null;
+        let el = card.querySelector('.niya-stars');
+        if (score == null) {
+            if (el) el.remove();
+            if (card.classList.contains('niya-rated')) card.classList.remove('niya-rated');
+            return;
+        }
+        if (!card.classList.contains('niya-rated')) card.classList.add('niya-rated');
+        if (!el) {
+            el = document.createElement('span');
+            el.className = 'niya-stars';
+            el.appendChild(document.createElement('span')).className = 'niya-stars-on';
+        }
+        const stamp = card.querySelector('.niya-stamp');
+        const home = stamp || overlayOf(card);
+        if (!home) return;
+        const corner = !stamp;
+        if (el.classList.contains('niya-stars-corner') !== corner) {
+            el.classList.toggle('niya-stars-corner', corner);
+        }
+        // Last child either way: inside the stamp that is the row under the
+        // page count, and the stamp is a flex column, so nothing has to know
+        // how tall the tick is.
+        if (el.parentElement !== home || home.lastElementChild !== el) home.appendChild(el);
+        const pct = (score / 5 * 100).toFixed(1) + '%';
+        const on = el.firstElementChild;
+        if (on && on.style.width !== pct) on.style.width = pct;
+        const tip = 'You rated it ' + score;
+        if (el.title !== tip) el.title = tip;
+    }
+
     function mark(card, entry, updated) {
         if (!card.classList.contains('niya-visited')) card.classList.add('niya-visited');
         if (card.classList.contains('niya-updated') !== !!updated) {
@@ -557,12 +619,18 @@
         for (const card of document.querySelectorAll(CARD)) {
             const link = card.querySelector('a[href*="/g/"]');
             const id = idFromHref(link && link.getAttribute('href'));
-            if (!id) { clear(card); continue; }
-            const onCard = cardProgress(card);
-            const entry = mergedEntry(id, onCard);
-            if (!entry) { clear(card); continue; }
-            if (onCard && !entry.tSite) undated = true;
-            mark(card, entry, isUpdated(id, card, entry));
+            const onCard = id ? cardProgress(card) : null;
+            const entry = id ? mergedEntry(id, onCard) : null;
+            if (entry) {
+                if (onCard && !entry.tSite) undated = true;
+                mark(card, entry, isUpdated(id, card, entry));
+            } else {
+                clear(card);
+            }
+            // You can rate a gallery you never opened, so this runs for every
+            // card rather than only the visited ones — and after mark/clear,
+            // either of which may have just rebuilt the stamp it sits in.
+            markRating(card);
         }
 
         // Something on this page has been read since the history was last
@@ -658,6 +726,12 @@
         doneStamp: ['Stamp a finished gallery with a tick',
             'A large tick in the middle of the cover, which the corner pill ' +
             'then stands down for. It steps aside while you hover.'],
+        coverRating: ['Show your own rating on the cover',
+            'Stars under the tick, on a gallery you have rated. The site ' +
+            'already prints the rating as a line of text under the title; this ' +
+            'moves it onto the cover, where the rest of what you did with a ' +
+            'gallery is. Nothing is fetched — the number is on the card either ' +
+            'way.'],
         fadeFinished: ['Grey out a gallery you have finished',
             'Colour drained from the cover and the text under it, so what you ' +
             'are done with drops out of the way. Hover to see it properly. One ' +
@@ -898,6 +972,36 @@
             text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
         }
         article:hover .niya-stamp { opacity: 0; }
+
+        /* Two rows of the same five stars, the gold one clipped to the score,
+           which is the only way to draw half a star without an image or a
+           glyph that half the fonts do not have. */
+        .niya-stars {
+            position: relative;
+            display: inline-block;
+            flex: none;
+            font: 12px/1 system-ui, sans-serif;
+            letter-spacing: 1px;
+            color: rgba(255, 255, 255, 0.32);
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+            pointer-events: none;
+        }
+        .niya-stars::before { content: '★★★★★'; }
+        .niya-stars-on {
+            position: absolute;
+            left: 0;
+            top: 0;
+            overflow: hidden;
+            white-space: nowrap;
+            color: #f5c518;
+        }
+        .niya-stars-on::before { content: '★★★★★'; }
+        /* No tick to sit under: the corner nothing else is using. */
+        .niya-stars-corner { position: absolute; left: 7px; bottom: 9px; z-index: 2; }
+        /* Moved onto the cover, so the site's own line would only repeat it. */
+        html:not(.niya-no-cover-rating) article[data-gallery-card] [title="Your rating"] {
+            display: none;
+        }
         .niya-layer {
             position: absolute;
             inset: 0;
