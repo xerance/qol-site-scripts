@@ -132,14 +132,18 @@ changes nothing. `--check` reports drift without writing and exits non-zero. Not
 hand-listed — scripts are found by globbing `*.user.js` and matched to a README heading by
 their `@name`, so a new script is picked up as soon as it exists.
 
-To have the check run on every commit:
+To have this check and the one below run on every commit:
 
 ```sh
 cp tools/pre-commit .git/hooks/pre-commit
 ```
 
-It only ever refuses a commit, never edits or stages anything for you: fix it with the
-sync command above, or pass `git commit --no-verify` to skip it once.
+It only ever refuses a commit, never edits or stages anything for you: fix whichever check
+complained, or pass `git commit --no-verify` to skip it once. Both checks read the working
+tree rather than what's staged, so a partial commit of a half-fixed file can still get
+through — it's a safety net, not a gate. Without `node` on `PATH` the hook steps aside
+instead of blocking you. It's a copy, so run that line again whenever `tools/pre-commit`
+itself changes.
 
 ### Testing the side-button guard
 

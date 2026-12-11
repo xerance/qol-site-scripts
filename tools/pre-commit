@@ -1,18 +1,36 @@
 #!/bin/sh
-# Refuse a commit whose docs disagree with the scripts' @version headers.
+# Refuse a commit the docs or the scripts disagree with.
 #
 # Install:   cp tools/pre-commit .git/hooks/pre-commit
 # Remove:    rm .git/hooks/pre-commit
 # Skip once: git commit --no-verify
+#
+# Two checks, both offline and both quick:
+#   1. the versions printed in the docs match the scripts' @version headers;
+#   2. the "visited" scripts still ignore the mouse's back and forward buttons.
+#
+# Both read the working tree rather than what's staged, which is the same tree
+# you were just editing — a partial commit of a half-fixed file can still slip
+# through, so this is a safety net and not a gate.
 #
 # Without node on PATH this does nothing rather than blocking the commit.
 
 command -v node >/dev/null 2>&1 || exit 0
 
 root=$(git rev-parse --show-toplevel) || exit 0
-[ -f "$root/tools/sync-readme-versions.js" ] || exit 0
 
-node "$root/tools/sync-readme-versions.js" --check || {
-    echo "pre-commit: the versions in the docs don't match the scripts (see above)." >&2
-    exit 1
-}
+if [ -f "$root/tools/sync-readme-versions.js" ]; then
+    node "$root/tools/sync-readme-versions.js" --check || {
+        echo "pre-commit: the versions in the docs don't match the scripts (see above)." >&2
+        echo "pre-commit: fix it with  node tools/sync-readme-versions.js" >&2
+        exit 1
+    }
+fi
+
+if [ -f "$root/tools/side-button-test.js" ]; then
+    node "$root/tools/side-button-test.js" || {
+        echo "pre-commit: a visited script mishandles a mouse button (see above)." >&2
+        echo "pre-commit: each one must take buttons 0 and 1 and nothing else." >&2
+        exit 1
+    }
+fi
