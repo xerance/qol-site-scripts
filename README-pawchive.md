@@ -1,6 +1,6 @@
 # PawchiveVisited
 
-**Current version: 1.1.0**
+**Current version: 1.1.1**
 
 A userscript for **pawchive.pw** — "last viewed" tracking for the post and creator
 listings, in the spirit of NiyaVisited, F95Visited and CumstVisited.
@@ -55,6 +55,9 @@ search results.
   including a link followed from outside the site. Only real cards count — the creator name
   printed inside a DM or a comment is a bare text link and is left alone, and so are clicks
   the site's popunder ad script dispatches by itself.
+- The **back and forward buttons on a mouse** are ignored. They fire the same `auxclick`
+  event as a middle click, at whatever the pointer happens to be over — so until 1.1.1,
+  going back while the cursor rested on a card recorded a visit to that card.
 - Data lives in your **userscript manager's** storage (`GM_setValue`) under
   `pawchive-visited`, as a `{ "kind:service:id": { t, u } }` map — `t` is when you looked and
   `u` is the creator's last-updated stamp as it read at the time, which is what the `⬆ NEW`

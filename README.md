@@ -102,11 +102,11 @@ shows how many of the languages are still on screen.
 | --- | --- | --- | --- |
 | NiyaVisited | koakuma.moe / koakuma.si | 4.4.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js) |
 | NiyaTags | koakuma.moe / koakuma.si | 4.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
-| F95Visited | f95zone.to | 1.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/f95-visited.user.js) |
-| CumstVisited | cum.st | 1.3.4 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-visited.user.js) |
+| F95Visited | f95zone.to | 1.1.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/f95-visited.user.js) |
+| CumstVisited | cum.st | 1.3.5 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-visited.user.js) |
 | CumstNoPopunders | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-no-popunders.user.js) |
 | CumstVideoViewer | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-video-viewer.user.js) |
-| PawchiveVisited | pawchive.pw | 1.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-visited.user.js) |
+| PawchiveVisited | pawchive.pw | 1.1.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-visited.user.js) |
 | PawchiveNoPopunders | pawchive.pw | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-no-popunders.user.js) |
 | MTeamCovers | kp.m-team.cc | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/mteam-covers.user.js) |
 | SubtitleCatLangFilter | subtitlecat.com | 1.2.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/subtitlecat-lang-filter.user.js) |
@@ -140,3 +140,23 @@ cp tools/pre-commit .git/hooks/pre-commit
 
 It only ever refuses a commit, never edits or stages anything for you: fix it with the
 sync command above, or pass `git commit --no-verify` to skip it once.
+
+### Testing the side-button guard
+
+Every "visited" script marks a card the moment you click it, and listens on `auxclick` as
+well as `click` so a middle-click into a new tab counts. A mouse's back and forward buttons
+fire `auxclick` too, at whatever the pointer is over — which is how hovering a card and
+pressing **Back** used to record a visit to it. All four scripts now take only buttons 0 and
+1, and that is checked by:
+
+```sh
+node tools/side-button-test.js
+```
+
+It loads each script in a stub DOM, keeps whatever it registers on `click` and `auxclick`,
+fires a synthetic event per button at a link the script's own key regex accepts, and watches
+whether storage moves. Buttons 0 and 1 are the positive controls — if those record nothing
+the stub link is wrong for that script, so a silent pass is reported as a failure rather than
+being allowed through. `--before` runs the same cases against the copies in `HEAD`, so a fix
+sitting in the working tree can be checked against the behaviour it replaces. No network, no
+browser, and it never touches your own stored visits.

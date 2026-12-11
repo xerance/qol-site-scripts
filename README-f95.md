@@ -1,6 +1,6 @@
 # F95Visited
 
-**Current version: 1.1.0**
+**Current version: 1.1.1**
 
 A userscript for **f95zone.to** — "last viewed" tracking for the **Latest Updates (SAM)**
 game grid, in the spirit of NiyaVisited.
@@ -22,6 +22,9 @@ game grid, in the spirit of NiyaVisited.
   and when you **open a thread page** `/threads/…` from anywhere (so it's marked however you
   got there). Threads open in new tabs — the two tabs stay in sync via the browser's storage
   events.
+- The **back and forward buttons on a mouse** are ignored. They fire the same `auxclick`
+  event as a middle click, at whatever the pointer happens to be over — so until 1.1.1,
+  going back while the cursor rested on a card recorded a visit to that card.
 - At each visit it also stores the **version** you saw (from the card's version label, or the
   thread title's `[v…]`). The UPDATE flag compares that to the version currently shown.
 - Data lives in `localStorage` under `f95-visited` (`{ threadId: { t: lastViewed, v:

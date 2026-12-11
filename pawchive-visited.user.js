@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PawchiveVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      1.1.0
+// @version      1.1.1
 // @description  pawchive.pw: fade posts and creators you've already opened and show a "last viewed" timestamp on each, so unseen ones pop out of the grid. A button above the listing (or Alt+V) hides visited cards entirely.
 // @author       xerance
 // @match        *://pawchive.pw/*
@@ -266,7 +266,12 @@
     │      followed from outside the site.                                     │
     ╚───────────────────────────────────────────────────────────────────────*/
     function onCardClick(e) {
-        if (e.button === 2) return; // ignore right-click
+        // Only the left and middle buttons open anything. The back and forward
+        // buttons on a mouse (button 3 and 4) also fire "auxclick", at whatever
+        // the pointer happens to be over — so going back while the cursor rests
+        // on a card used to record that card as visited. They are navigation,
+        // not a click on the page, and are ignored here with the right button.
+        if (e.button !== 0 && e.button !== 1) return;
         // The site runs a popunder ad script, and those re-dispatch clicks of
         // their own. Only a click the user actually made counts as a visit.
         if (e.isTrusted === false) return;

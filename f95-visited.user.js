@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         F95Visited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      1.1.0
+// @version      1.1.1
 // @description  Highlight visited games + "last viewed" timestamp on F95zone's Latest Updates (SAM), and flag games that have a new version since you last viewed them.
 // @author       xerance
 // @match        https://f95zone.to/sam/*
@@ -126,7 +126,12 @@
     }
 
     function onCardClick(e) {
-        if (e.button === 2) return; // ignore right-click
+        // Only the left and middle buttons open anything. The back and forward
+        // buttons on a mouse (button 3 and 4) also fire "auxclick", at whatever
+        // the pointer happens to be over — so going back while the cursor rests
+        // on a card used to record that card as visited. They are navigation,
+        // not a click on the page, and are ignored here with the right button.
+        if (e.button !== 0 && e.button !== 1) return;
         const a = e.target.closest && e.target.closest('a.resource-tile_link');
         if (!a) return;
         const id = idFromHref(a.getAttribute('href'));

@@ -1,6 +1,6 @@
 # CumstVisited
 
-**Current version: 1.3.4**
+**Current version: 1.3.5**
 
 A userscript for **cum.st** (OnlyHaven) — "last viewed" tracking for the post, DM and creator
 listings, in the spirit of NiyaVisited and F95Visited.
@@ -43,6 +43,9 @@ and tag pages.
 - A visit is recorded **two ways**: when you **click a card** (instant, and it covers
   middle/ctrl-clicks into a new tab), and when you **land on** a post / DM / creator page from
   anywhere, including the site's own in-page navigation.
+- The **back and forward buttons on a mouse** are ignored. They fire the same `auxclick`
+  event as a middle click, at whatever the pointer happens to be over — so until 1.3.5,
+  going back while the cursor rested on a card recorded a visit to that card.
 - Data lives in your **userscript manager's** storage (`GM_setValue`) under `cumst-visited`, as
   a `{ "kind:platform:id": timestamp }` map — so it survives the site clearing its own storage
   and is shared across `cum.st` subdomains. Without the GM grants it falls back to the site's
