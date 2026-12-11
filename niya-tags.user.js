@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.4.0
+// @version      4.5.0
 // @description  Colour-codes the tags you follow on Koakuma (koakuma.moe / koakuma.si). The site owns which tags you follow; this groups them into warn/highlight groups with their own colours, chips them onto cards, restyles them on gallery pages, and lets you follow or unfollow straight from a gallery. A block group hands its tags to the site's own block list, so their galleries drop out of every listing. No API key needed.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -1670,6 +1670,43 @@
     /*───────────────────────────────────────────────────────────────────────╗
     │  The button that opens it                                                │
     ╚───────────────────────────────────────────────────────────────────────*/
+
+    /*── where the button lives ──────────────────────────────────────────────
+     |  The site's tab strip: the underlined, sideways-scrolling row of links
+     |  under the header. It reads "All / Koharu / Sukebe / Koakuma" on the home
+     |  page and on Browse, "Overview …" on a gallery, "Display …" in settings —
+     |  different links every time, but always there, which is what makes it a
+     |  better home for a settings button than a corner of the viewport.
+     |
+     |  The main nav is also a scrolling <ul> of links, so the underline is part
+     |  of the test rather than decoration: it is the one thing the strip has
+     |  and the nav above it does not.
+     ──────────────────────────────────────────────────────────────────────────*/
+    function tabRow() {
+        for (const u of document.querySelectorAll('ul')) {
+            const cls = (u.className || '').toString();
+            if (/overflow-x-auto/.test(cls) && /border-b/.test(cls)
+                && u.querySelector(':scope > li > a')) return u;
+        }
+        return null;
+    }
+
+    // One slot, shared with the other Niya script. Neither knows whether the
+    // other is installed, so whichever runs first builds it and the second
+    // finds it. Their buttons carry a CSS `order`, so they sit in the same
+    // order however the two happen to load.
+    function toolSlot() {
+        const row = tabRow();
+        if (!row) return null;
+        let slot = row.querySelector(':scope > li.niya-tools');
+        if (!slot) {
+            slot = document.createElement('li');
+            slot.className = 'niya-tools';
+            row.appendChild(slot);
+        }
+        return slot;
+    }
+
     function mountButton() {
         let btn = document.querySelector('.niyat-open');
         if (!btn) {
@@ -1678,17 +1715,20 @@
             btn.className = 'niyat-open';
             btn.textContent = '\u{1F3F7}';
             btn.title = 'NiyaTags settings';
+            btn.style.order = '2';   // after NiyaVisited's eye
             btn.addEventListener('click', openSettings);
+        }
 
-            // On a gallery page, sit next to Favorite; elsewhere, float.
-            const fav = [...document.querySelectorAll('button')]
-                .find(b => /^favorite$/i.test(b.textContent.trim()));
-            if (pageGalleryId() && fav && fav.parentElement) {
-                btn.classList.add('niyat-open-inline');
-                fav.parentElement.appendChild(btn);
-            } else {
-                document.body.appendChild(btn);
-            }
+        // Re-checked on every call, not just the first: the home page rebuilds
+        // its strip as the carousel moves, which throws the button away. The
+        // corner is the fallback for any page that has no strip at all.
+        const slot = toolSlot();
+        if (slot) {
+            btn.classList.add('niyat-open-inline');
+            if (btn.parentElement !== slot) slot.appendChild(btn);
+        } else {
+            btn.classList.remove('niyat-open-inline');
+            if (btn.parentElement !== document.body) document.body.appendChild(btn);
         }
         const pending = !!(cfg.legacy && cfg.legacy.length);
         btn.classList.toggle('niyat-open-dot', pending);
@@ -1768,7 +1808,15 @@
         }
         .niyat-open-inline {
             position: static; width: auto; height: auto; border-radius: 6px;
-            padding: 6px 10px; margin-left: 6px;
+            padding: 3px 8px; margin: 0; font-size: 15px; line-height: 1.6;
+            border-color: transparent; background: transparent; opacity: 0.75;
+        }
+        .niyat-open-inline:hover { opacity: 1; background: #1b1b1f; }
+        /* Pushed to the far end of the strip by the auto margin, which is the
+           only thing here that depends on the row being a flex container. */
+        .niya-tools {
+            margin-left: auto; display: flex; align-items: center;
+            gap: 4px; padding-left: 10px; flex: none;
         }
         .niyat-open-dot { position: relative; }
         .niyat-open-dot::after {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.4.0
+// @version      4.5.0
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -762,16 +762,67 @@
         });
     }
 
+
+    /*── where the button lives ──────────────────────────────────────────────
+     |  The site's tab strip: the underlined, sideways-scrolling row of links
+     |  under the header. It reads "All / Koharu / Sukebe / Koakuma" on the home
+     |  page and on Browse, "Overview …" on a gallery, "Display …" in settings —
+     |  different links every time, but always there, which is what makes it a
+     |  better home for a settings button than a corner of the viewport.
+     |
+     |  The main nav is also a scrolling <ul> of links, so the underline is part
+     |  of the test rather than decoration: it is the one thing the strip has
+     |  and the nav above it does not.
+     ──────────────────────────────────────────────────────────────────────────*/
+    function tabRow() {
+        for (const u of document.querySelectorAll('ul')) {
+            const cls = (u.className || '').toString();
+            if (/overflow-x-auto/.test(cls) && /border-b/.test(cls)
+                && u.querySelector(':scope > li > a')) return u;
+        }
+        return null;
+    }
+
+    // One slot, shared with the other Niya script. Neither knows whether the
+    // other is installed, so whichever runs first builds it and the second
+    // finds it. Their buttons carry a CSS `order`, so they sit in the same
+    // order however the two happen to load.
+    function toolSlot() {
+        const row = tabRow();
+        if (!row) return null;
+        let slot = row.querySelector(':scope > li.niya-tools');
+        if (!slot) {
+            slot = document.createElement('li');
+            slot.className = 'niya-tools';
+            row.appendChild(slot);
+        }
+        return slot;
+    }
+
     function mountButton() {
         if (isReader()) return;   // nothing to set over a page you are reading
-        if (document.querySelector('.niyav-open')) return;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'niyav-open';
-        btn.textContent = '\u{1F441}';
-        btn.title = 'NiyaVisited settings';
-        btn.addEventListener('click', openSettings);
-        document.body.appendChild(btn);
+        let btn = document.querySelector('.niyav-open');
+        if (!btn) {
+            btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'niyav-open';
+            btn.textContent = '\u{1F441}';
+            btn.title = 'NiyaVisited settings';
+            btn.style.order = '1';   // before NiyaTags' label
+            btn.addEventListener('click', openSettings);
+        }
+
+        // Re-checked on every call, not just the first: the home page rebuilds
+        // its strip as the carousel moves, which throws the button away. The
+        // corner is the fallback for any page that has no strip at all.
+        const slot = toolSlot();
+        if (slot) {
+            btn.classList.add('niyav-open-inline');
+            if (btn.parentElement !== slot) slot.appendChild(btn);
+        } else {
+            btn.classList.remove('niyav-open-inline');
+            if (btn.parentElement !== document.body) document.body.appendChild(btn);
+        }
     }
 
     /*───────────────────────────────────────────────────────────────────────╗
@@ -886,6 +937,18 @@
             position: fixed; right: 16px; bottom: 120px; z-index: 99998;
             width: 40px; height: 40px; border-radius: 50%; cursor: pointer;
             border: 1px solid #3a3a42; background: #1b1b1f; color: #eee; font-size: 17px;
+        }
+        .niyav-open-inline {
+            position: static; width: auto; height: auto; border-radius: 6px;
+            padding: 3px 8px; font-size: 15px; line-height: 1.6;
+            border-color: transparent; background: transparent; opacity: 0.75;
+        }
+        .niyav-open-inline:hover { opacity: 1; background: #1b1b1f; }
+        /* Pushed to the far end of the strip by the auto margin, which is the
+           only thing here that depends on the row being a flex container. */
+        .niya-tools {
+            margin-left: auto; display: flex; align-items: center;
+            gap: 4px; padding-left: 10px; flex: none;
         }
         .niyav-overlay {
             position: fixed; inset: 0; z-index: 99999;

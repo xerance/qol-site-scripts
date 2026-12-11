@@ -1,6 +1,6 @@
 # NiyaVisited
 
-**Current version: 4.4.0**
+**Current version: 4.5.0**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
@@ -111,7 +111,9 @@ Each mark has its own switch, so you can keep the pills and drop any of them.
 
 ## Settings
 
-The **👁** button, bottom right, above NiyaTags' own button if you have both installed.
+The **👁** button at the right-hand end of the site's tab strip — the underlined row that
+reads *All / Koharu / Sukebe / Koakuma* on the home page, and something else on every other
+page. NiyaTags' **🏷** sits beside it if you have both installed, always in that order.
 Five switches, all on by default:
 
 - **Show visited and read as separate badges** — off gives one badge, as above.
@@ -240,7 +242,7 @@ account, under **Library → History**, which has its own *Clear* button.
 
 # NiyaTags (companion script)
 
-**Current version: 4.4.0**
+**Current version: 4.5.0**
 
 `niya-tags.user.js` is a **separate** userscript in this folder, independent of NiyaVisited
 so you can install and toggle it on its own. It colour-codes the tags you follow on
@@ -289,8 +291,15 @@ server already printed — so a stale or unreadable copy costs nothing on screen
 
 ## Using it
 
-- On **listing pages**, a floating **🏷 button** sits bottom-right.
-- On a **gallery page**, the button appears inline next to **Favorite**.
+- The **🏷 button** sits at the right-hand end of the site's tab strip: the underlined row
+  of links under the header, which reads *All / Koharu / Sukebe / Koakuma* on the home page
+  and on Browse, *Overview / Collections / …* on a gallery, *Display / Content filtering /
+  …* in settings. Different links on every page, but always present — which is why it is a
+  steadier home for the button than a corner of the viewport.
+- On any page with no such strip, it falls back to floating in the bottom-right corner.
+- NiyaVisited's **👁** shares the same slot and sits to its left. Neither script knows
+  whether the other is installed; whichever loads first builds the slot, and a CSS `order`
+  on each button keeps them in that order regardless.
 
 ### The per-tag menu
 
