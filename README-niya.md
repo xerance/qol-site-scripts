@@ -256,7 +256,10 @@ Koakuma.
 
 - Which tags matter is your **Koakuma follow list** (Library › Followed tags). Set
   **Settings › Display › Gallery cards › Tags** to *Followed only* — the default — and the
-  server prints every followed tag a gallery has, on every card, for free.
+  server prints a gallery's followed tags on every card, for free — **up to eight**.
+  Past eight it truncates, and the script can only colour what the server printed, so a
+  gallery carrying nine of your followed tags may miss the ring its warn group would
+  otherwise have given it. In practice eight is plenty; it is a footnote, not a problem.
 - This script sorts those followed tags into **groups**, each with a name and a colour.
   A group is a **warn** group (things to flag), a **highlight** group (things to spot), or
   a **block** group — which paints nothing and instead hands its tags to Koakuma's own

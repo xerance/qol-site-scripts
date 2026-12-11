@@ -32,7 +32,12 @@
     │                                                                          │
     │   · Which tags matter = your follow list (Library › Followed tags).       │
     │     Set Gallery cards › Tags to "Followed only" and the server prints     │
-    │     every followed tag a gallery has, on every card, for free.            │
+    │     a gallery's followed tags on every card, for free — up to eight of     │
+    │     them. Past that it truncates, and nothing here can tell: a tag the     │
+    │     server left out is a tag this script never sees, so a gallery with     │
+    │     nine of your followed tags may miss the ring its warn group would      │
+    │     have given it. The cap is the site's, and it is generous enough that   │
+    │     it is a footnote rather than a problem.                                │
     │   · What they mean = this script: groups, colours, warn vs highlight.     │
     │                                                                          │
     │  Gone with that: the API key, the request queue, the concurrency limit,   │
