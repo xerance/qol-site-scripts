@@ -68,9 +68,9 @@ Since 4.1 each fact gets its own badge, stacked in the corner of the cover:
 
 ### Your own rating, on the cover
 
-Koakuma prints the rating you gave a gallery as a line of text under its title. With
-**Show your own rating on the cover** on (the default), that line is hidden and the score
-appears as stars instead:
+Koakuma prints the rating you gave a gallery as a line of text under its title — that
+line *is* your rating, not the site's average, which never appears on a card at all. With
+**Show your own rating on the cover** on (the default), the score appears as stars:
 
 - **Under the tick**, on a gallery you have finished, so the tick, the page count and the
   stars read as one stack.
@@ -79,6 +79,12 @@ appears as stars instead:
 
 Halves are exact: the stars are two copies of `★★★★★`, a dim one and a gold one clipped to
 the score, so 4.5 is four and a half rather than rounded to either side.
+
+The text line is hidden by default, since the stars have already said the number. **Keep
+the site's rating line under the title too** brings it back if you want both. It is the one
+option in this script that is off unless you ask for it — everything else adds something,
+while this one puts back a repeat. With the stars switched off the line is all there is, so
+it shows regardless.
 
 This costs no requests — the number is already on the card. The **average** rating is a
 different matter: it is not on cards at all, only on a gallery's own page, so showing it

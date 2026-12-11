@@ -52,7 +52,7 @@
     ╚───────────────────────────────────────────────────────────────────────*/
     const DEFAULT_CFG = { v: 2, splitBadges: true, trackUpdates: true,
                           tintVisited: true, fadeFinished: true, doneStamp: true,
-                          coverRating: true };
+                          coverRating: true, keepRatingLine: false };
 
     function normalizeCfg(raw) {
         const out = Object.assign({}, DEFAULT_CFG,
@@ -88,6 +88,11 @@
         out.doneStamp     = out.doneStamp     !== false;
         out.fadeFinished  = out.fadeFinished  !== false;
         out.coverRating   = out.coverRating   !== false;
+        // The one option that is off unless asked for, rather than on unless
+        // refused. Everything else here adds something; this one puts back a
+        // line the stars have already said, so the default that does not
+        // repeat itself is the quiet one.
+        out.keepRatingLine = out.keepRatingLine === true;
         return out;
     }
 
@@ -103,6 +108,7 @@
         // The class hides the site's own rating line. It is only right to hide
         // it while the stars are up on the cover saying the same thing.
         root.classList.toggle('niya-no-cover-rating', !cfg.coverRating);
+        root.classList.toggle('niya-keep-rating-line', !!cfg.keepRatingLine);
     }
 
     function saveCfg() {
@@ -732,6 +738,11 @@
             'moves it onto the cover, where the rest of what you did with a ' +
             'gallery is. Nothing is fetched — the number is on the card either ' +
             'way.'],
+        keepRatingLine: ['Keep the site’s rating line under the title too',
+            'Off: with the stars on the cover, the line underneath only says ' +
+            'the same number again. On: you get both. Nothing happens either ' +
+            'way unless the option above is on — with the stars off, the ' +
+            'site’s line is all there is and it always shows.'],
         fadeFinished: ['Grey out a gallery you have finished',
             'Colour drained from the cover and the text under it, so what you ' +
             'are done with drops out of the way. Hover to see it properly. One ' +
@@ -998,8 +1009,12 @@
         .niya-stars-on::before { content: '★★★★★'; }
         /* No tick to sit under: the corner nothing else is using. */
         .niya-stars-corner { position: absolute; left: 7px; bottom: 9px; z-index: 2; }
-        /* Moved onto the cover, so the site's own line would only repeat it. */
-        html:not(.niya-no-cover-rating) article[data-gallery-card] [title="Your rating"] {
+        /* Moved onto the cover, so the site's own line would only repeat it —
+           unless you would rather have both, which is what the second class is
+           for. With the stars off entirely the line is all there is, so the
+           first class alone brings it back. */
+        html:not(.niya-no-cover-rating):not(.niya-keep-rating-line)
+        article[data-gallery-card] [title="Your rating"] {
             display: none;
         }
         .niya-layer {
