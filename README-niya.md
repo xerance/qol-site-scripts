@@ -1,6 +1,6 @@
 # NiyaVisited
 
-**Current version: 4.5.0**
+**Current version: 4.5.1**
 
 A small userscript for **Koakuma** — `koakuma.moe` (main address) and `koakuma.si`
 (mirror). That is where **niyaniya.moe** and **hdoujin.org** went: the two sites merged
@@ -242,7 +242,7 @@ account, under **Library → History**, which has its own *Clear* button.
 
 # NiyaTags (companion script)
 
-**Current version: 4.5.0**
+**Current version: 4.5.1**
 
 `niya-tags.user.js` is a **separate** userscript in this folder, independent of NiyaVisited
 so you can install and toggle it on its own. It colour-codes the tags you follow on

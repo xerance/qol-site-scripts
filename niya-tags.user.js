@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.5.0
+// @version      4.5.1
 // @description  Colour-codes the tags you follow on Koakuma (koakuma.moe / koakuma.si). The site owns which tags you follow; this groups them into warn/highlight groups with their own colours, chips them onto cards, restyles them on gallery pages, and lets you follow or unfollow straight from a gallery. A block group hands its tags to the site's own block list, so their galleries drop out of every listing. No API key needed.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -1808,15 +1808,16 @@
         }
         .niyat-open-inline {
             position: static; width: auto; height: auto; border-radius: 6px;
-            padding: 3px 8px; margin: 0; font-size: 15px; line-height: 1.6;
-            border-color: transparent; background: transparent; opacity: 0.75;
+            padding: 2px 9px; margin: 0; font-size: 16px; line-height: 1.5;
+            border: 1px solid #4a4a56; background: #24242b; color: #eee;
+            opacity: 1;
         }
-        .niyat-open-inline:hover { opacity: 1; background: #1b1b1f; }
+        .niyat-open-inline:hover { background: #32323c; border-color: #6a6a7a; }
         /* Pushed to the far end of the strip by the auto margin, which is the
            only thing here that depends on the row being a flex container. */
         .niya-tools {
             margin-left: auto; display: flex; align-items: center;
-            gap: 4px; padding-left: 10px; flex: none;
+            gap: 5px; padding-left: 14px; flex: none;
         }
         .niyat-open-dot { position: relative; }
         .niyat-open-dot::after {

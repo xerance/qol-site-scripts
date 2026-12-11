@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaVisited
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.5.0
+// @version      4.5.1
 // @description  Highlight galleries you've already opened on Koakuma (koakuma.moe / koakuma.si), with a "last viewed" badge and an "updated since you looked" flag. Shows Koakuma's own read history and page progress as a badge of its own, which the site itself only shows on its History page. One shared history across both addresses.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -940,15 +940,16 @@
         }
         .niyav-open-inline {
             position: static; width: auto; height: auto; border-radius: 6px;
-            padding: 3px 8px; font-size: 15px; line-height: 1.6;
-            border-color: transparent; background: transparent; opacity: 0.75;
+            padding: 2px 9px; margin: 0; font-size: 16px; line-height: 1.5;
+            border: 1px solid #4a4a56; background: #24242b; color: #eee;
+            opacity: 1;
         }
-        .niyav-open-inline:hover { opacity: 1; background: #1b1b1f; }
+        .niyav-open-inline:hover { background: #32323c; border-color: #6a6a7a; }
         /* Pushed to the far end of the strip by the auto margin, which is the
            only thing here that depends on the row being a flex container. */
         .niya-tools {
             margin-left: auto; display: flex; align-items: center;
-            gap: 4px; padding-left: 10px; flex: none;
+            gap: 5px; padding-left: 14px; flex: none;
         }
         .niyav-overlay {
             position: fixed; inset: 0; z-index: 99999;
