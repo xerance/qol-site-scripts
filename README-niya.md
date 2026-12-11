@@ -240,7 +240,7 @@ account, under **Library → History**, which has its own *Clear* button.
 
 # NiyaTags (companion script)
 
-**Current version: 4.3.0**
+**Current version: 4.4.0**
 
 `niya-tags.user.js` is a **separate** userscript in this folder, independent of NiyaVisited
 so you can install and toggle it on its own. It colour-codes the tags you follow on
@@ -322,7 +322,8 @@ chip in the settings window, or **＋** on a search result:
   itself from the site, so its *followed* mark is never a guess.
 - **The board:** **Unsorted** first — the tags you follow but haven't filed, with a count
   in its heading and `bottom priority` beside it — then one row per group, strongest
-  first. Each group row carries its priority number, a drag handle, a colour swatch, an
+  first, and last a **Blocked** column of everything Koakuma is hiding for you that none
+  of your block groups accounts for. Each group row carries its priority number, a drag handle, a colour swatch, an
   editable name, a
   **warn / highlight / block** toggle, up and down arrows, a delete, and its tags as
   chips — click a chip to move it. Deleting a group leaves its tags followed; they just
@@ -400,6 +401,19 @@ Three things worth knowing:
 
 A single tag can still be blocked without filing it anywhere, from **Block on the site…**
 in its menu; when it's already blocked that entry becomes **Unblock on the site**.
+
+#### The Blocked column
+
+Tags blocked that way belong to no group, and a blocked tag isn't followed — so without
+somewhere to show them they'd appear nowhere on the board at all. The **Blocked** column
+at the foot of the board is that place: everything the site is hiding for you that no
+block group of yours claims, marked `hidden by the site` and chipped in a darker grey
+than unsorted, because it isn't work waiting to be done.
+
+Click a chip there to unblock it, or file it into a block group — which costs no request,
+since the tag is already blocked; it just moves from the leftovers into a group you named.
+The column disappears when it's empty and you have no block group, so blocking nothing
+costs you no clutter.
 
 ## Storage / clearing
 

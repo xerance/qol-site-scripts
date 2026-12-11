@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.3.0
+// @version      4.4.0
 // @description  Colour-codes the tags you follow on Koakuma (koakuma.moe / koakuma.si). The site owns which tags you follow; this groups them into warn/highlight groups with their own colours, chips them onto cards, restyles them on gallery pages, and lets you follow or unfollow straight from a gallery. A block group hands its tags to the site's own block list, so their galleries drop out of every listing. No API key needed.
 // @author       xerance
 // @match        *://koakuma.moe/*
@@ -64,6 +64,9 @@
     const FOLLOW_BATCH = 100;          // the API's own cap per call
 
     const UNSORTED = '#8a8a93';
+    // Darker than unsorted grey: a blocked tag is not waiting to be filed, it
+    // is already doing its job, and it should not read as work.
+    const BLOCKED = '#4a4a55';
 
     const PALETTE = ['#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#1abc9c',
                      '#3498db', '#9b59b6', '#e84393', '#95a5a6'];
@@ -225,6 +228,10 @@
         try { GM_setValue(BLK_KEY, blocked); } catch (e) {
             console.warn('NiyaTags: could not save the block list.', e);
         }
+        // The settings board draws a column straight off this list, so a write
+        // here is a change on screen — the same bargain saveCfg makes. Cards do
+        // not need it: a blocked gallery is not on the page to repaint.
+        if (modalRefresh) modalRefresh();
     }
     let blocked = loadBlocked();
     const isBlocked = id => !!(blocked.tags && blocked.tags[String(id)]);
@@ -353,13 +360,12 @@
             const tags = parseBlockPage(await r.text());
             if (tags === null) return false;
             blocked = { ts: Date.now(), tags };
-            saveBlocked();
+            saveBlocked();                       // redraws the board
             let touched = false;
             for (const [id, label] of Object.entries(tags)) {
                 if (label !== '?' && noteLabel(id, label)) touched = true;
             }
             if (touched) saveCfg();
-            if (modalRefresh) modalRefresh();
             return true;
         } catch (e) {
             console.warn('NiyaTags: could not read the block list.', e);
@@ -1001,14 +1007,35 @@
         function tagChip(id, label, g) {
             const chip = document.createElement('button');
             chip.type = 'button';
-            chip.className = 'niyat-chip niyat-chip-sm' + (isFollowed(id) ? '' : ' niyat-chip-lost');
-            chip.style.background = g ? g.color : UNSORTED;
+            // Blocking drops the follow, so every chip in a block group would
+            // otherwise come out struck through and labelled "no longer
+            // followed" — true, and the wrong thing to say: the tag is doing
+            // exactly what it was put there to do.
+            const gone = !isFollowed(id) && !isBlocked(id);
+            chip.className = 'niyat-chip niyat-chip-sm' + (gone ? ' niyat-chip-lost' : '');
+            chip.style.background = g ? g.color : isBlocked(id) ? BLOCKED : UNSORTED;
             chip.textContent = label || ('#' + id);
-            chip.title = isFollowed(id)
-                ? 'Move to another group'
-                : 'No longer followed on the site — click to deal with it';
+            chip.title = gone ? 'No longer followed on the site — click to deal with it'
+                : isBlocked(id) ? 'Blocked on the site — click to unblock or file it'
+                : 'Move to another group';
             chip.addEventListener('click', () => openTagMenu(chip, id, label || ('#' + id)));
             return chip;
+        }
+
+        // Everything the site has blocked that no block group of yours claims.
+        // Without this the board hides them completely: they are not followed,
+        // so Unsorted leaves them out, and nothing else lists them — which is
+        // how you end up unable to see what you have blocked.
+        function blockedLoose() {
+            const mine = new Set();
+            for (const g of cfg.groups) {
+                if (g.kind === 'block') {
+                    for (const id of tagsOfGroup(g.id)) mine.add(id);
+                }
+            }
+            return Object.keys(blocked.tags || {})
+                .filter(id => !mine.has(id))
+                .sort((a, b) => (cfg.known[a] || a).localeCompare(cfg.known[b] || b));
         }
 
         function tagsOfGroup(gid) {
@@ -1037,10 +1064,13 @@
             const host = $('.niyat-board');
             host.textContent = '';
 
-            const column = (title, g) => {
+            // `mode` is only read when there is no group: 'blocked' for the
+            // leftovers the site is hiding, anything else for Unsorted.
+            const column = (title, g, mode) => {
                 const sec = document.createElement('div');
-                sec.className = 'niyat-col';
-                const ids = tagsOfGroup(g ? g.id : null);
+                sec.className = 'niyat-col' + (mode === 'blocked' ? ' niyat-col-blocked' : '');
+                const ids = g ? tagsOfGroup(g.id)
+                    : mode === 'blocked' ? blockedLoose() : tagsOfGroup(null);
 
                 const head = document.createElement('div');
                 head.className = 'niyat-col-head';
@@ -1245,9 +1275,15 @@
                     head.appendChild(h);
                     const note = document.createElement('span');
                     note.className = 'niyat-kind niyat-bottom';
-                    note.textContent = 'bottom priority';
-                    note.title = 'Followed tags you have not filed yet. They chip in grey, '
-                        + 'behind every group, however the groups below are ordered.';
+                    note.textContent = mode === 'blocked' ? 'hidden by the site'
+                                                          : 'bottom priority';
+                    note.title = mode === 'blocked'
+                        ? 'Blocked on Koakuma, in no block group of yours. Their '
+                          + 'galleries are already gone from every listing; file one '
+                          + 'into a block group to keep it somewhere you can find it, '
+                          + 'or click it to unblock.'
+                        : 'Followed tags you have not filed yet. They chip in grey, '
+                          + 'behind every group, however the groups below are ordered.';
                     head.appendChild(note);
                 }
                 sec.appendChild(head);
@@ -1257,7 +1293,8 @@
                 if (!ids.length) {
                     const empty = document.createElement('span');
                     empty.className = 'niyat-empty';
-                    empty.textContent = g ? 'No tags yet.' : 'Nothing unsorted.';
+                    empty.textContent = g ? 'No tags yet.'
+                        : mode === 'blocked' ? 'Nothing blocked.' : 'Nothing unsorted.';
                     body.appendChild(empty);
                 } else {
                     for (const id of ids) body.appendChild(tagChip(id, cfg.known[id], g));
@@ -1291,7 +1328,9 @@
                         warn.appendChild(fix);
                         sec.appendChild(warn);
                     }
-                } else {
+                } else if (mode !== 'blocked') {
+                    // Every tag in the blocked column is unfollowed by design,
+                    // so the follow warning belongs to the other columns only.
                     const lost = ids.filter(id => !isFollowed(id)).length;
                     if (lost) {
                         const warn = document.createElement('div');
@@ -1347,6 +1386,14 @@
                     host.appendChild(bh);
                 }
                 column(g.name, g);
+            }
+
+            // Last, under the groups: what the site is hiding for you that none
+            // of your groups accounts for. Only when there is something to show
+            // or a block group to compare it against — someone who has never
+            // blocked a tag does not need a column saying so.
+            if (blockedLoose().length || cfg.groups.some(g => g.kind === 'block')) {
+                column('Blocked', null, 'blocked');
             }
 
             const add = document.createElement('button');
@@ -1806,6 +1853,9 @@
         /* Not a kind you can toggle, so it is dimmer than the warn/highlight
            button it sits in the same slot as. */
         .niyat-bottom { color: #70707c; }
+        /* Set apart from the group columns: this one is the site's state, not a
+           rung you can drag, and nothing in it is yours to reorder. */
+        .niyat-col-blocked { border-left: 2px solid #3a3a44; padding-left: 8px; }
         .niyat-gtags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 7px; }
         .niyat-empty { font-size: 12px; color: #70707c; }
         .niyat-lost { margin-top: 6px; font-size: 11px; color: #ffcc77; }
