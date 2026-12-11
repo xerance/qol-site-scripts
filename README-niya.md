@@ -240,7 +240,7 @@ account, under **Library → History**, which has its own *Clear* button.
 
 # NiyaTags (companion script)
 
-**Current version: 4.2.0**
+**Current version: 4.3.0**
 
 `niya-tags.user.js` is a **separate** userscript in this folder, independent of NiyaVisited
 so you can install and toggle it on its own. It colour-codes the tags you follow on
@@ -258,8 +258,10 @@ Koakuma.
   **Settings › Display › Gallery cards › Tags** to *Followed only* — the default — and the
   server prints every followed tag a gallery has, on every card, for free.
 - This script sorts those followed tags into **groups**, each with a name and a colour.
-  A group is either a **highlight** group (things to spot) or a **warn** group (things to
-  flag). A followed tag in no group is **unsorted** and chips in grey.
+  A group is a **warn** group (things to flag), a **highlight** group (things to spot), or
+  a **block** group — which paints nothing and instead hands its tags to Koakuma's own
+  block list, so galleries carrying them drop out of every listing. A followed tag in no
+  group is **unsorted** and chips in grey.
 - On listings, matching tags appear as chips along the bottom of the cover **in their
   group's colour**, plus a ring around the card. **Precedence** for the ring: warn groups
   beat highlight groups, and within a kind the group higher in the list wins.
@@ -322,9 +324,10 @@ chip in the settings window, or **＋** on a search result:
   in its heading and `bottom priority` beside it — then one row per group, strongest
   first. Each group row carries its priority number, a drag handle, a colour swatch, an
   editable name, a
-  **highlight / warn** toggle, up and down arrows, a delete, and its tags as chips —
-  click a chip to move it. Deleting a group leaves its tags followed; they just become
-  unsorted.
+  **warn / highlight / block** toggle, up and down arrows, a delete, and its tags as
+  chips — click a chip to move it. Deleting a group leaves its tags followed; they just
+  become unsorted. Deleting a *block* group unblocks its tags first, so it can't leave
+  galleries hidden with nothing on screen to explain why.
 - A tag you've filed but have since unfollowed on the site shows **struck through**, with
   a note saying it won't appear on cards.
 
@@ -335,12 +338,16 @@ top of the board** wins: it colours the ring around the card, and its chips come
 along the bottom of the cover. So the board reads top to bottom as the order a card is
 painted in — there is no second, invisible rule to remember.
 
-**Warn and highlight are two separate ladders**, under their own headings, each numbered
-from 1. Every warn group is ahead of every highlight group whatever the numbers say, so
-`Warn 2` still beats `Highlight 1`. The numbering is per kind because that is the only
-comparison a group can lose: a highlight group can never climb above a warn one, so
+**Warn, highlight and block are separate ladders**, under their own headings, each
+numbered from 1. Every warn group is ahead of every highlight group whatever the numbers
+say, so `Warn 2` still beats `Highlight 1`. The numbering is per kind because that is the
+only comparison a group can lose: a highlight group can never climb above a warn one, so
 calling the first highlight group "3" would describe the list rather than tell you
 anything you can act on. Warn numbers are tinted to keep the two runs distinct.
+
+Order among **block** groups changes nothing, and the board says so rather than implying
+otherwise: a blocked gallery never reaches a listing, so there is no card for a block
+group to win. They sort last because that is where "paints nothing" belongs.
 
 Two ways to change the order within a ladder:
 
@@ -351,8 +358,10 @@ Two ways to change the order within a ladder:
 A group **stays on its own ladder**. Drag a highlight up among the warns and it lands at
 the top of the highlights rather than above them; drag a warn group to the bottom and it
 stops at the end of the warns. The arrows grey out at those edges for the same reason.
-The one way to change ladders is the **highlight / warn** toggle, which moves the group
-to the bottom of the warns or the top of the highlights and renumbers both.
+The one way to change ladders is the **warn / highlight / block** toggle, which cycles in
+that order, moves the group to the bottom of the warns, the top of the highlights, or in
+among the blocks, and renumbers. Toggling *into* or *out of* block is not a relabelling —
+it blocks or unblocks everything the group holds — so it asks first, with the count.
 
 A followed tag in no group is last of all, behind every group. **Unsorted** still sits at
 the *top* of the board, because it is the pile of work rather than a rung on a ladder:
@@ -363,10 +372,42 @@ tags come on a card. Position in the board is priority for groups only.
 > dragging something above it isn't a flag. Order decides between groups of the same
 > kind, which is where it is actually ambiguous.
 
+### Block groups
+
+A block group is the one kind that reaches outside the script. Filing a tag into one calls
+the same endpoint Koakuma's own block control calls, and taking it out again calls the
+inverse — so the group is a list you can read back and change, rather than a one-way trip
+through the site's settings page.
+
+Both directions **ask first**, because both are visible site-wide: blocking hides
+galleries everywhere, and unblocking a tag somebody set by hand would be just as
+presumptuous.
+
+Three things worth knowing:
+
+- **Blocking is not following.** A blocked tag leaves your follow list, which is the
+  site's behaviour, not ours. Unblocking does **not** follow it again — guessing would
+  hand you a follow you never asked for — so the tag leaves the board until you follow it
+  back. The menu's **Follow, leave unsorted** is right there for that.
+- **A blocked tag's chips never appear on a card**, because the card never appears. The
+  column in settings is the only place you see the group's contents.
+- **The column tells you when it is lying.** The block list is read back from
+  `/settings/content`, so if a tag is filed in a block group but isn't actually blocked on
+  the site — you blocked it in another browser, or a request failed — the column says so
+  and offers a **Block them now** button. If that page can't be read at all, it keeps the
+  last list it knew and says the read failed, rather than reporting "none blocked" and
+  offering to block everything again.
+
+A single tag can still be blocked without filing it anywhere, from **Block on the site…**
+in its menu; when it's already blocked that entry becomes **Unblock on the site**.
+
 ## Storage / clearing
 
 Stored in your userscript manager, like NiyaVisited:
 
+- `niya-tags-blocked` — the tags Koakuma has blocked for you, as last read from
+  `/settings/content`, so a block group's column can admit when it is out of step. A
+  cache of the site's state; deleting it changes nothing on the site.
 - `niya-tags-config` — your groups (`{id, kind, name, color}`), which tag id is in which
   group, the tag names it has learned, and the two display options.
 - `niya-tags-followed` — a copy of your follow list with the time it was read, so the

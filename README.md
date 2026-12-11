@@ -23,10 +23,11 @@ different facts, so they get a badge each. One history across both addresses, no
 
 ### NiyaTags — `niya-tags.user.js`
 Companion to NiyaVisited: colour-codes the tags you **follow** on Koakuma. The site owns
-which tags you follow; this sorts them into any number of **highlight** and **warn** groups
-(each with a colour) and gives matching galleries coloured chips + a ring. Follow, file or
-unfollow a tag straight from a gallery page, and optionally let the chips replace the tag
-text the site prints under each card. **No API key needed.**
+which tags you follow; this sorts them into any number of **warn** and **highlight** groups
+(each with a colour) and gives matching galleries coloured chips + a ring. A **block**
+group instead hands its tags to Koakuma's own block list, so their galleries drop out of
+every listing. Follow, file or unfollow a tag straight from a gallery page, and optionally
+let the chips replace the tag text the site prints under each card. **No API key needed.**
 → details in [README-niya.md](README-niya.md)
 
 ### F95Visited — `f95-visited.user.js`
@@ -101,7 +102,7 @@ shows how many of the languages are still on screen.
 | Script | Site | Version | |
 | --- | --- | --- | --- |
 | NiyaVisited | koakuma.moe / koakuma.si | 4.4.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-visited.user.js) |
-| NiyaTags | koakuma.moe / koakuma.si | 4.2.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
+| NiyaTags | koakuma.moe / koakuma.si | 4.3.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
 | F95Visited | f95zone.to | 1.1.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/f95-visited.user.js) |
 | CumstVisited | cum.st | 1.3.5 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-visited.user.js) |
 | CumstNoPopunders | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-no-popunders.user.js) |
@@ -168,15 +169,17 @@ browser, and it never touches your own stored visits.
 ### Testing group order
 
 NiyaTags treats the order of its groups as priority, with warn groups pinned above
-highlight groups, so the settings board reads top to bottom as the order a card is painted
-in. Reordering has to keep that true:
+highlight groups and block groups last of the three, so the settings board reads top to
+bottom as the order a card is painted in. Reordering has to keep that true:
 
 ```sh
 node tools/group-order-test.js
 ```
 
 It lifts `sortGroups`, `moveGroupBefore`, `canNudge`, `nudgeGroup` and `precedence` straight
-out of `niya-tags.user.js` by name and runs them against a stub config, so the test can't
-drift from the shipped code. It covers the warn pin, a drag that the pin clamps, the arrows
-greying out at the edge of a kind, and that each accepted move saves exactly once. The drag
-handlers themselves are UI and aren't covered — only the move they ask for.
+out of `niya-tags.user.js` by name — along with the `KINDS` and `KIND_RANK` consts the sort
+leans on — and runs them against a stub config, so the test can't drift from the shipped
+code. It covers all three ladders: the warn pin, a drag that the pin clamps in either
+direction, the arrows greying out at the edge of a kind, a board of nothing but block
+groups, and that each accepted move saves exactly once. The drag handlers themselves are
+UI and aren't covered — only the move they ask for.

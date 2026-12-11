@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         NiyaTags
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      4.2.0
-// @description  Colour-codes the tags you follow on Koakuma (koakuma.moe / koakuma.si). The site owns which tags you follow; this groups them into highlight/warn groups with their own colours, chips them onto cards, restyles them on gallery pages, and lets you follow or unfollow straight from a gallery. No API key needed.
+// @version      4.3.0
+// @description  Colour-codes the tags you follow on Koakuma (koakuma.moe / koakuma.si). The site owns which tags you follow; this groups them into warn/highlight groups with their own colours, chips them onto cards, restyles them on gallery pages, and lets you follow or unfollow straight from a gallery. A block group hands its tags to the site's own block list, so their galleries drop out of every listing. No API key needed.
 // @author       xerance
 // @match        *://koakuma.moe/*
 // @match        *://koakuma.si/*
@@ -55,6 +55,7 @@
 
     const CFG_KEY  = 'niya-tags-config';   // v4 shape, see DEFAULT_CFG
     const FOL_KEY  = 'niya-tags-followed'; // { ts, tags: { [tagId]: "ns:name" } }
+    const BLK_KEY  = 'niya-tags-blocked';  // same shape, for the site's block list
     const BAK_KEY  = 'niya-tags-v3-backup';
     const DEAD_KEYS = ['niya-tags-cache', 'niya-tags-vocab']; // v2/v3 only
 
@@ -78,7 +79,7 @@
     ╚───────────────────────────────────────────────────────────────────────*/
     const DEFAULT_CFG = {
         v: 4,
-        groups: [],        // { id, kind: 'highlight' | 'warn', name, color }
+        groups: [],        // { id, kind: 'warn' | 'highlight' | 'block', name, color }
         assign: {},        // tagId -> groupId. Absent means unsorted.
         known: {},         // tagId -> "namespace:name", so settings can name a tag
         opts: {
@@ -89,6 +90,16 @@
         legacy: null,      // v3 labels waiting to be followed
     };
 
+    // The three ladders, strongest first. Warn is the loud half and highlight
+    // the quiet one; block is not paint at all. A block group hands its tags to
+    // the site's own block list, which drops every gallery carrying one from
+    // every listing — so those galleries never arrive to be painted, and the
+    // group's place in this order only decides where its column sits.
+    const KINDS = ['warn', 'highlight', 'block'];
+    const KIND_RANK = { warn: 0, highlight: 1, block: 2 };
+    const kindRank = g => (g && g.kind in KIND_RANK ? KIND_RANK[g.kind] : 1);
+    const KIND_NAME = { warn: 'Warn', highlight: 'Highlight', block: 'Block' };
+
     function newId() {
         return 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     }
@@ -98,22 +109,23 @@
     // groups always sit above highlight groups, so the list you read in
     // settings is the order a card is painted in and there is no second,
     // invisible rule to keep in your head. Drag a highlight above the warns
-    // and it lands just under the last of them instead.
+    // and it lands just under the last of them instead. Block groups come
+    // after both, because nothing they hold can reach a card at all.
     //
     // Stable: equal kinds keep the order they came in, so moving one group
     // never shuffles the others.
     function sortGroups(groups) {
-        const rank = g => (g && g.kind === 'warn' ? 0 : 1);
         return groups
             .map((g, i) => [g, i])
-            .sort((a, b) => (rank(a[0]) - rank(b[0])) || (a[1] - b[1]))
+            .sort((a, b) => (kindRank(a[0]) - kindRank(b[0])) || (a[1] - b[1]))
             .map(pair => pair[0]);
     }
 
     // Settings from storage, whatever shape they're in — including v2's
-    // `kind: 'hi'` and v3's per-group `tags` arrays. Anything that isn't a warn
-    // group is a highlight group; coerce rather than drop, or an old group keeps
-    // colouring cards while the settings window never lists it.
+    // `kind: 'hi'` and v3's per-group `tags` arrays. A kind this version does
+    // not know becomes a highlight group; coerce rather than drop, or an old
+    // group keeps colouring cards while the settings window never lists it.
+    // Highlight is the safe landing: it paints, and it touches no account state.
     function normalize(raw) {
         const out = Object.assign({}, DEFAULT_CFG, raw || {});
         out.opts = Object.assign({}, DEFAULT_CFG.opts, out.opts || {});
@@ -133,7 +145,7 @@
                 }
                 return {
                     id,
-                    kind: g.kind === 'warn' ? 'warn' : 'highlight',
+                    kind: KINDS.includes(g.kind) ? g.kind : 'highlight',
                     name: g.name || 'Unnamed group',
                     color: g.color || PALETTE[0],
                 };
@@ -191,6 +203,31 @@
         }
     }
     let followed = loadFollowed();
+
+    /*───────────────────────────────────────────────────────────────────────╗
+    │  The block list                                                          │
+    │                                                                          │
+    │  The site's own, read from /settings/content, which is where it is shown  │
+    │  and undone by hand. It matters more than the follow list does: a block   │
+    │  group's column is a claim about account state, and without this the      │
+    │  window would be asserting a block it has never seen.                     │
+    ╚───────────────────────────────────────────────────────────────────────*/
+    function loadBlocked() {
+        let raw = null;
+        try { raw = GM_getValue(BLK_KEY, null); } catch (e) { raw = null; }
+        const out = raw && typeof raw === 'object' ? raw : {};
+        return {
+            ts: Number(out.ts) || 0,
+            tags: out.tags && typeof out.tags === 'object' ? out.tags : {},
+        };
+    }
+    function saveBlocked() {
+        try { GM_setValue(BLK_KEY, blocked); } catch (e) {
+            console.warn('NiyaTags: could not save the block list.', e);
+        }
+    }
+    let blocked = loadBlocked();
+    const isBlocked = id => !!(blocked.tags && blocked.tags[String(id)]);
 
     const isTagLink = a => /^\/tags\/\d+$/.test(a.getAttribute('href') || '');
     const tagIdOf = a => {
@@ -284,6 +321,54 @@
 
     const isFollowed = id => !!(followed.tags && followed.tags[id]);
 
+    // The blocked tags sit in a <k-blocked-tags> section of /settings/content,
+    // under a list labelled for screen readers. Read the links, not the layout:
+    // the <li> around each one is the site's to restyle, but a tag is an
+    // <a href="/tags/{id}"> there as it is everywhere else.
+    function parseBlockPage(html) {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const list = doc.querySelector('ul[aria-label="Blocked tags"]');
+        // No list at all means we were handed a sign-in page or the section was
+        // renamed — either way we have not read an empty block list, we have
+        // failed to read one, and saying so keeps a stale cache in place.
+        if (!list) return null;
+        const out = {};
+        for (const a of list.querySelectorAll('a[href^="/tags/"]')) {
+            if (!isTagLink(a)) continue;
+            const id = tagIdOf(a);
+            const label = labelOf(a);
+            if (id) out[id] = label.includes(':') ? label : (cfg.known[id] || '?');
+        }
+        return out;
+    }
+
+    let blockBusy = false;
+    async function refreshBlocked(force) {
+        if (blockBusy) return false;
+        if (!force && Date.now() - (blocked.ts || 0) < FOLLOW_REFRESH) return false;
+        blockBusy = true;
+        try {
+            const r = await fetch('/settings/content', { credentials: 'same-origin' });
+            if (!r.ok) return false;
+            const tags = parseBlockPage(await r.text());
+            if (tags === null) return false;
+            blocked = { ts: Date.now(), tags };
+            saveBlocked();
+            let touched = false;
+            for (const [id, label] of Object.entries(tags)) {
+                if (label !== '?' && noteLabel(id, label)) touched = true;
+            }
+            if (touched) saveCfg();
+            if (modalRefresh) modalRefresh();
+            return true;
+        } catch (e) {
+            console.warn('NiyaTags: could not read the block list.', e);
+            return false;
+        } finally {
+            blockBusy = false;
+        }
+    }
+
     /*───────────────────────────────────────────────────────────────────────╗
     │  Writing to the site                                                     │
     │                                                                          │
@@ -357,16 +442,32 @@
         return ok;
     }
 
-    // The site's own block, not ours: it hides the tag's galleries from you.
+    // The site's own block, not ours: every gallery carrying the tag drops out
+    // of every listing. Blocking is not following, so the tag leaves the follow
+    // list — but its group assignment is left alone, because a block group's
+    // whole job is to remember which tags it put here. Callers that are not a
+    // block group clear the assignment themselves.
     async function blockTags(ids) {
         const ok = await writeTagRel('blocked-tags', 'POST', ids);
         if (ok) {
             for (const id of ids) {
                 delete followed.tags[String(id)];
-                delete cfg.assign[String(id)];
+                blocked.tags[String(id)] = cfg.known[String(id)] || '?';
             }
             saveFollowed();
-            saveCfg();
+            saveBlocked();
+        }
+        return ok;
+    }
+
+    // The inverse, and the same call the site's own "unblock" makes. The tag is
+    // not re-followed: it was not necessarily followed before it was blocked,
+    // and guessing would hand someone a follow they never asked for.
+    async function unblockTags(ids) {
+        const ok = await writeTagRel('blocked-tags', 'DELETE', ids);
+        if (ok) {
+            for (const id of ids) delete blocked.tags[String(id)];
+            saveBlocked();
         }
         return ok;
     }
@@ -399,7 +500,7 @@
     // A tag in no group comes last, behind every group.
     function precedence(g) {
         if (!g) return 1e6;
-        return (g.kind === 'warn' ? 0 : 1) * 1000 + cfg.groups.indexOf(g);
+        return kindRank(g) * 1000 + cfg.groups.indexOf(g);
     }
 
     // Put `id` directly in front of `beforeId`, or last when that is null.
@@ -445,6 +546,46 @@
         if (groupId) cfg.assign[id] = groupId;
         else delete cfg.assign[id];
         saveCfg();
+    }
+
+    // Filing a tag is local bookkeeping for every group but one. A block group
+    // is a lever on the account: dropping a tag in blocks it on the site, and
+    // taking it out again unblocks it. Both are asked for before they happen —
+    // blocking hides galleries everywhere, and unblocking silently undoing a
+    // block someone set by hand would be just as rude.
+    //
+    // Returns false when nothing was changed, so a caller can leave its own
+    // status line alone rather than claim a move that did not happen.
+    async function fileTag(tagId, groupId) {
+        const id = String(tagId);
+        const was = groupOfTag(id);
+        const now = groupId ? groupById(groupId) : null;
+        const wasBlock = !!(was && was.kind === 'block');
+        const nowBlock = !!(now && now.kind === 'block');
+        const label = cfg.known[id] || '#' + id;
+
+        if (nowBlock && !wasBlock) {
+            if (!isBlocked(id)) {
+                if (!confirm(
+                    'Block ' + label + ' on Koakuma?\n\n' +
+                    'This uses the site\u2019s own block: every gallery with this tag '
+                    + 'drops out of every listing until you take the tag out of '
+                    + now.name + ' again.'
+                )) return false;
+                if (!(await blockTags([id]))) { toast(lastTrouble); return false; }
+            }
+        } else if (wasBlock && !nowBlock) {
+            if (isBlocked(id)) {
+                if (!confirm(
+                    'Unblock ' + label + ' on Koakuma?\n\n' +
+                    'Its galleries start showing up in listings again. It is not '
+                    + 'followed again, so it leaves this board until you follow it.'
+                )) return false;
+                if (!(await unblockTags([id]))) { toast(lastTrouble); return false; }
+            }
+        }
+        assignTag(id, groupId);
+        return true;
     }
 
     /*───────────────────────────────────────────────────────────────────────╗
@@ -679,7 +820,10 @@
 
         const note = document.createElement('div');
         note.className = 'niyat-menu-note';
-        note.textContent = fol ? 'Followed on the site' : 'Not followed yet';
+        // Blocked outranks followed as the thing worth saying: it is why the
+        // tag's galleries have stopped appearing, and blocking drops the follow.
+        note.textContent = isBlocked(id) ? 'Blocked on the site'
+            : fol ? 'Followed on the site' : 'Not followed yet';
         menu.appendChild(note);
 
         const act = (text, color, fn) => {
@@ -702,13 +846,22 @@
             return row;
         };
 
-        // Picking a group follows the tag if it isn't followed yet — that is the
-        // whole point: one click puts it on your cards and gives it a colour.
+        // Picking a paint group follows the tag if it isn't followed yet — that
+        // is the whole point: one click puts it on your cards and gives it a
+        // colour. A block group needs no follow; fileTag does the blocking, and
+        // picking the group a tag is already in takes it back out.
         for (const g of cfg.groups) {
-            act(g.name + (current === g.id ? '  ✓' : ''), g.color, async () => {
-                if (!fol && !(await followTags([id]))) { toast(lastTrouble); return; }
-                assignTag(id, current === g.id ? '' : g.id);
+            const here = current === g.id;
+            const row = act(g.name + (here ? '  ✓' : ''), g.color, async () => {
+                if (g.kind !== 'block' && !here && !fol
+                    && !(await followTags([id]))) { toast(lastTrouble); return; }
+                await fileTag(id, here ? '' : g.id);
             });
+            if (g.kind === 'block') {
+                row.title = here
+                    ? 'Take it out of ' + g.name + ' and unblock it on the site'
+                    : 'Block it on the site: its galleries leave every listing';
+            }
         }
 
         if (!cfg.groups.length) {
@@ -733,14 +886,26 @@
             });
         }
 
-        act('Block on the site…', '#000', async () => {
-            if (!confirm(
-                'Block ' + label + ' on Koakuma?\n\n' +
-                'This is the site’s own block, not a NiyaTags group: it hides ' +
-                'galleries with this tag from you. Undo it in Koakuma’s own settings.'
-            )) return;
-            if (!(await blockTags([id]))) toast(lastTrouble);
-        });
+        // The one-off, for a tag you want gone without filing it anywhere. A
+        // block group is the other way round: it keeps a list you can read back.
+        if (isBlocked(id)) {
+            act('Unblock on the site', '', async () => {
+                if (!(await unblockTags([id]))) { toast(lastTrouble); return; }
+                if (cfg.assign[id] && groupOfTag(id)
+                    && groupOfTag(id).kind === 'block') assignTag(id, '');
+            });
+        } else {
+            act('Block on the site…', '#000', async () => {
+                if (!confirm(
+                    'Block ' + label + ' on Koakuma?\n\n' +
+                    'This is the site’s own block, not a NiyaTags group: it hides ' +
+                    'galleries with this tag from you. Undo it from this menu, or ' +
+                    'in Koakuma’s own content settings.'
+                )) return;
+                if (!(await blockTags([id]))) { toast(lastTrouble); return; }
+                assignTag(id, '');
+            });
+        }
 
         document.body.appendChild(menu);
         const r = anchor.getBoundingClientRect();
@@ -810,7 +975,7 @@
                     <section class="niyat-sec niyat-board"></section>
                 </div>
                 <footer class="niyat-foot">
-                    <button type="button" class="niyat-sync">Re-read follow list</button>
+                    <button type="button" class="niyat-sync">Re-read the site's lists</button>
                     <button type="button" class="niyat-reset">Reset groups and colours…</button>
                 </footer>
             </div>`;
@@ -851,10 +1016,12 @@
             for (const [id, assigned] of Object.entries(cfg.assign)) {
                 if (assigned === gid) out.push(id);
             }
-            // Anything followed and unassigned is unsorted.
+            // Anything followed and unassigned is unsorted. A blocked tag is
+            // not work waiting to be filed, so it stays out of the queue even
+            // if the site still lists it as followed.
             if (gid === null) {
                 for (const id of Object.keys(followed.tags || {})) {
-                    if (!cfg.assign[id]) out.push(id);
+                    if (!cfg.assign[id] && !isBlocked(id)) out.push(id);
                 }
             }
             return [...new Set(out)].sort((a, b) =>
@@ -892,13 +1059,49 @@
 
                     const kind = document.createElement('button');
                     kind.type = 'button';
-                    kind.className = 'niyat-kind';
-                    kind.textContent = g.kind === 'warn' ? 'warn' : 'highlight';
-                    kind.title = 'Warn groups sit above highlight groups, whatever the order';
-                    kind.addEventListener('click', () => {
-                        g.kind = g.kind === 'warn' ? 'highlight' : 'warn';
-                        // It has changed blocks, so it moves: to the end of the
-                        // warns, or the top of the highlights.
+                    kind.className = 'niyat-kind niyat-kind-' + g.kind;
+                    kind.textContent = g.kind;
+                    kind.title = g.kind === 'block'
+                        ? 'A block group hands its tags to the site\u2019s block list. '
+                          + 'Click to make it paint cards again, which unblocks them.'
+                        : 'Warn, then highlight, then block. Click to change: warn '
+                          + 'groups sit above highlight groups whatever the order, '
+                          + 'and a block group hides its galleries instead of '
+                          + 'painting them.';
+                    kind.addEventListener('click', async () => {
+                        const next = KINDS[(KINDS.indexOf(g.kind) + 1) % KINDS.length];
+                        // Crossing into or out of block is not a relabelling: it
+                        // blocks or unblocks everything the group holds. Ask with
+                        // the count, because one click can hide a lot of galleries.
+                        const mine = tagsOfGroup(g.id);
+                        const count = mine.length + (mine.length === 1 ? ' tag' : ' tags');
+                        if (next === 'block' && mine.length) {
+                            const todo = mine.filter(id => !isBlocked(id));
+                            if (todo.length && !confirm(
+                                'Make ' + g.name + ' a block group?\n\n'
+                                + 'Its ' + count + ' will be blocked on Koakuma, so their '
+                                + 'galleries drop out of every listing.'
+                            )) return;
+                            if (todo.length && !(await blockTags(todo))) {
+                                toast(lastTrouble);
+                                return;
+                            }
+                        } else if (g.kind === 'block' && mine.length) {
+                            const todo = mine.filter(id => isBlocked(id));
+                            if (todo.length && !confirm(
+                                g.name + ' is a block group.\n\n'
+                                + 'Changing it unblocks its ' + count + ' on Koakuma. '
+                                + 'They are not re-followed, so they will not appear on '
+                                + 'cards until you follow them again.'
+                            )) return;
+                            if (todo.length && !(await unblockTags(todo))) {
+                                toast(lastTrouble);
+                                return;
+                            }
+                        }
+                        g.kind = next;
+                        // It has changed ladders, so it moves: to the end of the
+                        // warns, the top of the highlights, or in among the blocks.
                         cfg.groups = sortGroups(cfg.groups);
                         saveCfg();
                         renderBoard();
@@ -907,8 +1110,26 @@
                     const del = document.createElement('button');
                     del.type = 'button';
                     del.textContent = '✕';
-                    del.title = 'Delete this group. Its tags stay followed and become unsorted.';
-                    del.addEventListener('click', () => {
+                    del.title = g.kind === 'block'
+                        ? 'Delete this group and unblock its tags on the site.'
+                        : 'Delete this group. Its tags stay followed and become unsorted.';
+                    del.addEventListener('click', async () => {
+                        // A deleted block group must not leave its blocks behind:
+                        // they would keep hiding galleries with nothing left on
+                        // screen to explain why, or to undo it.
+                        if (g.kind === 'block') {
+                            const todo = tagsOfGroup(g.id).filter(id => isBlocked(id));
+                            if (todo.length) {
+                                if (!confirm(
+                                    'Delete ' + g.name + '?\n\n'
+                                    + 'Its ' + todo.length
+                                    + (todo.length === 1 ? ' tag' : ' tags')
+                                    + ' will be unblocked on Koakuma, so their galleries '
+                                    + 'come back to your listings.'
+                                )) return;
+                                if (!(await unblockTags(todo))) { toast(lastTrouble); return; }
+                            }
+                        }
                         for (const [id, assigned] of Object.entries(cfg.assign)) {
                             if (assigned === g.id) delete cfg.assign[id];
                         }
@@ -928,9 +1149,12 @@
                     const rank = document.createElement('span');
                     rank.className = 'niyat-rank niyat-rank-' + g.kind;
                     rank.textContent = String(at + 1);
-                    rank.title = (g.kind === 'warn' ? 'Warn' : 'Highlight')
+                    rank.title = KIND_NAME[g.kind]
                         + ' priority ' + (at + 1) + ' of ' + sameKind.length
-                        + (g.kind === 'warn' ? '' : ', behind every warn group');
+                        + (g.kind === 'warn' ? ''
+                           : g.kind === 'block'
+                             ? '. Order changes nothing here: a blocked gallery never arrives'
+                             : ', behind every warn group');
 
                     const grip = document.createElement('span');
                     grip.className = 'niyat-grip';
@@ -946,8 +1170,8 @@
                         b.textContent = glyph;
                         b.disabled = !canNudge(g, delta);
                         b.title = b.disabled
-                            ? (g.kind === 'warn' ? 'Already ' + label + ' of the warn groups'
-                                                 : 'Already ' + label + ' of the highlight groups')
+                            ? 'Already ' + label + ' of the '
+                              + KIND_NAME[g.kind].toLowerCase() + ' groups'
                             : 'Move ' + label.replace('first', 'up').replace('last', 'down');
                         b.addEventListener('click', () => {
                             if (nudgeGroup(g, delta)) renderBoard();
@@ -1040,13 +1264,42 @@
                 }
                 sec.appendChild(body);
 
-                const lost = ids.filter(id => !isFollowed(id)).length;
-                if (lost) {
-                    const warn = document.createElement('div');
-                    warn.className = 'niyat-lost';
-                    warn.textContent = lost + (lost === 1 ? ' tag is' : ' tags are') +
-                        ' no longer followed on the site, so it will not appear on cards.';
-                    sec.appendChild(warn);
+                // A paint group's tags have to be followed to appear; a block
+                // group's have to be blocked to do anything. Either way the
+                // column is claiming something about the account, and the point
+                // of the line is to admit when the claim is not true.
+                if (g && g.kind === 'block') {
+                    const loose = ids.filter(id => !isBlocked(id));
+                    if (loose.length) {
+                        const warn = document.createElement('div');
+                        warn.className = 'niyat-lost';
+                        warn.textContent = loose.length
+                            + (loose.length === 1 ? ' tag is' : ' tags are')
+                            + ' not blocked on the site yet, so their galleries still '
+                            + 'show up.';
+                        const fix = document.createElement('button');
+                        fix.type = 'button';
+                        fix.className = 'niyat-fixblock';
+                        fix.textContent = 'Block ' + (loose.length === 1 ? 'it' : 'them')
+                            + ' now';
+                        fix.addEventListener('click', async () => {
+                            fix.disabled = true;
+                            if (!(await blockTags(loose))) toast(lastTrouble);
+                            renderBoard();
+                        });
+                        warn.appendChild(document.createTextNode(' '));
+                        warn.appendChild(fix);
+                        sec.appendChild(warn);
+                    }
+                } else {
+                    const lost = ids.filter(id => !isFollowed(id)).length;
+                    if (lost) {
+                        const warn = document.createElement('div');
+                        warn.className = 'niyat-lost';
+                        warn.textContent = lost + (lost === 1 ? ' tag is' : ' tags are') +
+                            ' no longer followed on the site, so it will not appear on cards.';
+                        sec.appendChild(warn);
+                    }
                 }
                 host.appendChild(sec);
             };
@@ -1064,10 +1317,13 @@
             hint.className = 'niyat-hint';
             hint.textContent = 'When a gallery carries tags from more than one group, the '
                 + 'group highest here wins the ring around the card, and its chips come '
-                + 'first along the bottom. Warn and highlight are two separate ladders, '
-                + 'each counting from 1: every warn group is ahead of every highlight '
-                + 'group, whatever their numbers. Drag a column by its handle, or use '
-                + 'the arrows \u2014 either way a group stays on its own ladder.';
+                + 'first along the bottom. Warn, highlight and block are separate '
+                + 'ladders, each counting from 1: every warn group is ahead of every '
+                + 'highlight group, whatever their numbers. Drag a column by its '
+                + 'handle, or use the arrows \u2014 either way a group stays on its own '
+                + 'ladder. Block does not paint anything: it hands its tags to the '
+                + 'site\u2019s own block list, and order among block groups changes '
+                + 'nothing, because a blocked gallery never reaches a listing.';
             host.appendChild(hint);
 
             // The list is already warn-then-highlight, so a heading at each
@@ -1080,11 +1336,13 @@
                     const bh = document.createElement('div');
                     bh.className = 'niyat-blockhead';
                     const what = document.createElement('strong');
-                    what.textContent = g.kind === 'warn' ? 'Warn' : 'Highlight';
+                    what.textContent = KIND_NAME[g.kind];
                     const note = document.createElement('span');
                     note.textContent = g.kind === 'warn'
                         ? 'ahead of every highlight group'
-                        : 'only once no warn group matches';
+                        : g.kind === 'block'
+                          ? 'not painted \u2014 these galleries never reach your listings'
+                          : 'only once no warn group matches';
                     bh.append(what, note);
                     host.appendChild(bh);
                 }
@@ -1169,7 +1427,11 @@
                     // actually told apart by.
                     openTagMenu(add, item.id, item.label, () => {
                         const g = groupOfTag(item.id);
-                        setStatus(!isFollowed(item.id) ? item.label + ' is not followed.'
+                        setStatus(
+                            isBlocked(item.id)
+                                ? item.label + ' is blocked on the site'
+                                  + (g ? ', in ' + g.name + '.' : '.')
+                            : !isFollowed(item.id) ? item.label + ' is not followed.'
                             : g ? item.label + ' is in ' + g.name + '.'
                                 : item.label + ' is followed, unsorted.');
                         // Ask the site again rather than patch the row: the
@@ -1284,12 +1546,16 @@
 
         /*── footer ──*/
         $('.niyat-sync').addEventListener('click', async () => {
-            setStatus('Reading your followed tags…');
+            setStatus('Reading your followed and blocked tags…');
             const ok = await refreshFollowed(true);
+            const okBlocked = await refreshBlocked(true);
             renderBoard();
-            setStatus(ok
-                ? 'You follow ' + Object.keys(followed.tags || {}).length + ' tags.'
-                : 'Could not read the list — are you signed in?');
+            const nBlocked = Object.keys(blocked.tags || {}).length;
+            setStatus(!ok ? 'Could not read the list — are you signed in?'
+                : 'You follow ' + Object.keys(followed.tags || {}).length + ' tags'
+                  + (okBlocked
+                     ? (nBlocked ? ' and block ' + nBlocked + '.' : ' and block none.')
+                     : '. Could not read the block list.'));
         });
 
         // Local only. Unfollowing is the site's business, and silently undoing a
@@ -1337,6 +1603,9 @@
         }
 
         refreshFollowed(false).then(ok => { if (ok) renderBoard(); });
+        // The block columns are assertions about the account, so check them
+        // against the site rather than trusting what we last wrote down.
+        refreshBlocked(false).then(ok => { if (ok) renderBoard(); });
     }
 
     function dropKey(key) {
@@ -1502,6 +1771,15 @@
         /* Warn numbers read a little hotter, so the two ladders don't look like
            one run of numbers that happens to restart. */
         .niyat-rank-warn { background: #3a2626; color: #ffb4a8; }
+        /* Block is the coldest of the three: nothing it holds is on screen. */
+        .niyat-rank-block { background: #1d1d26; color: #6f6f7d; }
+        .niyat-kind-block { color: #8a8a96; }
+        .niyat-fixblock {
+            margin-left: 2px; cursor: pointer; border: 1px solid #4a3a22;
+            background: #2a2015; color: #ffcc77; border-radius: 4px;
+            padding: 1px 6px; font: 600 11px/1.5 system-ui, sans-serif;
+        }
+        .niyat-fixblock:disabled { opacity: 0.5; cursor: default; }
         .niyat-blockhead {
             display: flex; align-items: baseline; gap: 7px;
             margin: 10px 0 5px; padding-bottom: 3px;
@@ -1544,7 +1822,7 @@
            with it, the same text a chip on a card gets. Without the :not()
            this rule's extra specificity repainted it white and gave it a
            border, so the chip in settings looked nothing like the real one. */
-        .niyat-col button:not(.niyat-chip), .niyat-foot button {
+        .niyat-col button:not(.niyat-chip):not(.niyat-fixblock), .niyat-foot button {
             background: none; border: 1px solid #3a3a42; color: inherit;
             border-radius: 5px; padding: 4px 8px; cursor: pointer;
         }
@@ -1581,6 +1859,13 @@
             if (!remote) return;
             followed = v || { ts: 0, tags: {} };
             repaintAll();
+            if (modalRefresh) modalRefresh();
+        });
+        // Blocking in one tab has to reach the board open in another, or that
+        // board goes on offering to block a tag the site has already taken.
+        GM_addValueChangeListener(BLK_KEY, (n, o, v, remote) => {
+            if (!remote) return;
+            blocked = (v && typeof v === 'object' && v.tags) ? v : { ts: 0, tags: {} };
             if (modalRefresh) modalRefresh();
         });
     }
