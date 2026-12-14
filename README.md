@@ -62,12 +62,22 @@ called this week. Your own clicks are left alone, so the site's in-page navigati
 works; a heavier click shield is there behind a setting if an ad ever gets through.
 
 ### CumstNoPopunders — `cumst-no-popunders.user.js`
-For **cum.st** (OnlyHaven). Stops the ExoClick "popMagic" popunder that opens an ad window
-when you click a gallery card. It blocks the ad loader script, only lets `window.open` open
-cum.st URLs, cancels script-generated clicks/form submits to other sites, and keeps your real
-clicks on site links away from the ad script's listeners so galleries open in the same tab
-(Ctrl/middle-click still open a new tab). Trade-off: navigation does full page loads instead of
-the site's in-page routing.
+For **cum.st** (OnlyHaven). Stops the **tab-under**: the ad's listener sits on `document.body`,
+and your first click anywhere throws *your own page* into a new window (`window.open(location.href,
+'_blank')`) and drops the ad into the window you were already in (`location.href = …`). It works
+by keeping the ad script from loading at all — **any `<script src>` that isn't served by cum.st
+itself** is dropped before it runs, which doesn't care what the ad network is called this week —
+and by refusing `window.open` outright as a backstop. Script-made clicks and form submits that
+would leave the site or open a window are cancelled, and your real clicks on site links are kept
+away from the ad's listeners so posts open in the same tab (Ctrl/middle-click still open a new
+tab). Trade-off: navigation does full page loads instead of the site's in-page routing.
+
+Note what it *can't* do. Once a foreign script is running and hears a click, it can take the
+window and nothing in the page can stop it: `location`'s `href`/`assign`/`replace` are
+non-configurable own properties of the window, so no userscript can hook or cancel them, and
+Firefox has no Navigation API to cancel the navigation with either. The same goes for the ad
+cards the site now puts in the grid — those are cross-origin iframes, and a click inside one is
+the iframe's business, not the page's. Keep uBlock Origin on for those.
 
 ### CumstVideoViewer — `cumst-video-viewer.user.js`
 For **cum.st** (OnlyHaven) post pages. In the video viewer, **double-click toggles
@@ -105,7 +115,7 @@ shows how many of the languages are still on screen.
 | NiyaTags | koakuma.moe / koakuma.si | 4.5.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/niya-tags.user.js) |
 | F95Visited | f95zone.to | 1.1.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/f95-visited.user.js) |
 | CumstVisited | cum.st | 1.3.5 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-visited.user.js) |
-| CumstNoPopunders | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-no-popunders.user.js) |
+| CumstNoPopunders | cum.st | 1.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-no-popunders.user.js) |
 | CumstVideoViewer | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-video-viewer.user.js) |
 | PawchiveVisited | pawchive.pw | 1.1.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-visited.user.js) |
 | PawchiveNoPopunders | pawchive.pw | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-no-popunders.user.js) |
