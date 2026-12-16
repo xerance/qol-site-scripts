@@ -61,6 +61,21 @@ inserted, so neither handler ever fires, and gates `window.open`, `anchor.click(
 called this week. Your own clicks are left alone, so the site's in-page navigation still
 works; a heavier click shield is there behind a setting if an ad ever gets through.
 
+### PawchiveViewer — `pawchive-viewer.user.js`
+For **pawchive.pw** post pages. **Click an image or video to open it in a full-screen viewer**
+instead of having the tab jump to the raw file. Page through every picture and video in the
+post with the side arrows or `←`/`→` (`Home`/`End` for the first and last), with a `3 / 21`
+counter and the file name up top. Full-size images load behind the thumbnail you clicked, and
+the next couple are fetched ahead. `1:1` (or `Z`) shows an image at actual size, and you drag
+it to pan. Like CumstVideoViewer, **double-click toggles fullscreen** (`F` too), and the viewer
+**only closes with its ✕ button**: clicks on the dark margin and the Escape key leave it open
+(Escape still leaves fullscreen). A video plays in the site's own player, moved into the viewer
+and put back where it was when you close it, so HLS streams keep working. A click on its
+picture plays or pauses it, and its control bar works as usual. The player's fullscreen button
+takes the whole viewer full screen, arrows included. The viewer handles every click on it
+itself, so none of them can set off the popunder. Escape-to-close, close-on-backdrop and
+wrap-around are settings at the top of the script.
+
 ### CumstNoPopunders — `cumst-no-popunders.user.js`
 For **cum.st** (OnlyHaven). Stops the **tab-under**: the ad's listener sits on `document.body`,
 and your first click anywhere throws *your own page* into a new window (`window.open(location.href,
@@ -119,6 +134,7 @@ shows how many of the languages are still on screen.
 | CumstVideoViewer | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-video-viewer.user.js) |
 | PawchiveVisited | pawchive.pw | 1.1.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-visited.user.js) |
 | PawchiveNoPopunders | pawchive.pw | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-no-popunders.user.js) |
+| PawchiveViewer | pawchive.pw | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-viewer.user.js) |
 | MTeamCovers | kp.m-team.cc | 1.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/mteam-covers.user.js) |
 | SubtitleCatLangFilter | subtitlecat.com | 1.2.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/subtitlecat-lang-filter.user.js) |
 

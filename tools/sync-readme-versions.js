@@ -12,7 +12,7 @@
 // README heading is matched to one by its @name, so a new script is picked up
 // as soon as it exists: its table row gets a version, and so does a `# Name`
 // heading in a README-*.md if it has one. A script with no README of its own
-// (the no-popunder pair, the video viewer) appears in the table only.
+// (the no-popunder scripts and the two viewers) appears in the table only.
 
 'use strict';
 const fs = require('fs');
