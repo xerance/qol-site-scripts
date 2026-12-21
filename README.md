@@ -119,7 +119,7 @@ shows how many of the languages are still on screen.
 | CumstVideoViewer | cum.st | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/cumst-video-viewer.user.js) |
 | PawchiveVisited | pawchive.pw | 1.1.1 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-visited.user.js) |
 | PawchiveNoPopunders | pawchive.pw | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/pawchive-no-popunders.user.js) |
-| MTeamCovers | kp.m-team.cc | 1.0.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/mteam-covers.user.js) |
+| MTeamCovers | kp.m-team.cc | 1.1.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/mteam-covers.user.js) |
 | SubtitleCatLangFilter | subtitlecat.com | 1.2.0 | [install](https://raw.githubusercontent.com/xerance/qol-site-scripts/master/subtitlecat-lang-filter.user.js) |
 
 They're independent — install any subset. Installing from these links registers each
