@@ -1,6 +1,6 @@
 # MTeamCovers
 
-**Current version: 1.0.0**
+**Current version: 1.1.0**
 
 A userscript for **M-Team** (`kp.m-team.cc` and the other `*.m-team.cc` fronts) that puts
 large cover art on the browse lists, in place of the 52×70 px thumbnail the site uses.
@@ -45,9 +45,25 @@ original, so those URLs get rewritten.
 | **hover zoom** | Floating preview of the whole uncropped image. |
 | **metadata** | The actress / maker / series / product-number line. |
 | **tags** | DMM keyword chips (6 by default; `tagLimit` in the config). |
+| **hide 中字** | Drops releases whose subtitles are burnt into the video. Works in every mode, Off included, and the count of what it hid is shown on the right. |
 
 Settings are remembered in `localStorage` under `mtbc.cfg`, per domain. Clear them from the
 console with `localStorage.removeItem('mtbc.cfg')`.
+
+## Hiding burnt-in Chinese subtitles
+
+M-Team labels a release **中字** when the Chinese subtitles are burnt into the picture —
+there's no turning them off while watching. The **hide 中字** toggle drops those from the
+listing entirely. It's a filter on what's listed rather than part of the cover layout, so it
+applies in Rows, Grid and Off alike.
+
+Don't confuse it with the site's other subtitle flag, `hasChineseSubtitle`, shown as a
+separate badge: that one means a subtitle *file* ships with the release, which you can turn
+off in your player. Those are left alone.
+
+The label is read from the list API, not from the badge on the page. Under a page translator
+the badge reads "Chinese subtitles", so matching the DOM text would break exactly when you're
+most likely to want the filter.
 
 ## Notes
 

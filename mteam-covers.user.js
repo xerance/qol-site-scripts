@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MTeamCovers
 // @namespace    https://github.com/xerance/qol-site-scripts
-// @version      1.0.0
+// @version      1.1.0
 // @description  Large cover art on M-Team (mTorrent) browse lists. Wide-row or gallery-grid layout, built from the search API's imageList so every torrent gets a cover, not just the handful the site renders.
 // @author       xerance
 // @match        https://*.m-team.cc/*
@@ -53,7 +53,15 @@
     meta: true,        // show actress / maker / series line
     tags: true,        // DMM keyword chips on grid cards
     tagLimit: 6,       // how many of them
+    hideCn: false,     // hide releases carrying the 中字 (burnt-in Chinese subs) label
   };
+
+  // The label M-Team puts on releases with burnt-in Chinese subtitles. It is
+  // matched against the API's labelsNew array, never against the page: a page
+  // translator rewrites the badge text ("Chinese subtitles"), so the DOM is not
+  // a reliable place to read it from. `hasChineseSubtitle` is a different flag —
+  // a separate subtitle file, which is not what this hides.
+  const CN_LABEL = '中字';
   let CFG = Object.assign({}, DEFAULTS);
   try { Object.assign(CFG, JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) {}
   const saveCfg = () => { try { localStorage.setItem(LS, JSON.stringify(CFG)); } catch (e) {} };
@@ -87,6 +95,7 @@
         name: it.name || '',
         smallDescr: it.smallDescr || '',
         dmm: dmm && typeof dmm === 'object' ? dmm : null,
+        cn: Array.isArray(it.labelsNew) && it.labelsNew.includes(CN_LABEL),
       });
       n++;
     }
@@ -150,6 +159,9 @@
   #mtbc-bar label{display:flex;align-items:center;gap:4px;opacity:.85}
 
   /* --- wide-row mode ------------------------------------------------ */
+  /* one class on <body> hides every marked row and card, in any mode */
+  body.mtbc-hidecn [data-mtbc-cn="1"]{display:none !important}
+
   body.mtbc-rows table.table-fixed{table-layout:auto !important}
   body.mtbc-rows tr:has(.mtbc-cover) .ant-image:not(.mtbc-keep){display:none !important}
   /* M-Team truncates the title to one line with an ellipsis
@@ -240,6 +252,7 @@
     r.setProperty('--mtbc-grid', CFG.gridMin + 'px');
     document.body.classList.toggle('mtbc-rows', CFG.mode === 'rows');
     document.body.classList.toggle('mtbc-grid', CFG.mode === 'grid');
+    document.body.classList.toggle('mtbc-hidecn', !!CFG.hideCn);
   }
 
   // --------------------------------------------------------------- helpers
@@ -283,7 +296,9 @@
       if (r.bottom > 0) { anchor = el; before = r.top; break; }
     }
     fn();
-    if (anchor && anchor.isConnected) {
+    // offsetParent goes null when the anchor is itself what got hidden; its
+    // rect is then meaningless, so leave the scroll where it is.
+    if (anchor && anchor.isConnected && anchor.offsetParent !== null) {
       const after = anchor.getBoundingClientRect().top;
       if (after !== before) scrollBy(0, after - before);
     }
@@ -309,6 +324,26 @@
     img.src = src;
     img.addEventListener('error', () => { img.closest('.mtbc-cover,.mtbc-thumb')?.classList.add('is-empty'); img.remove(); });
     return img;
+  }
+
+  // --------------------------------------------------------------- filtering
+  // Marks rows and cards so CSS can hide them, instead of hiding them here.
+  // The mark is a data attribute, not a class: React rewrites className when it
+  // re-renders a row and would drop a class of ours, but it leaves attributes it
+  // does not know about alone. Toggling the filter is then one class on <body>,
+  // with no repaint and nothing to undo.
+  //
+  // Runs in every mode, Off included — "hide these releases" is a filter on the
+  // listing, not part of the cover layout.
+  function stamp(table) {
+    let hidden = 0;
+    for (const tr of table.querySelectorAll('tbody tr')) {
+      const rec = DB.get(rowId(tr));
+      if (!rec) continue;                 // not in the API response we saw
+      if (rec.cn) { tr.dataset.mtbcCn = '1'; hidden++; }
+      else if (tr.dataset.mtbcCn) delete tr.dataset.mtbcCn;
+    }
+    return hidden;
   }
 
   // ------------------------------------------------------------ rows mode
@@ -395,6 +430,7 @@
       const card = document.createElement('a');
       card.className = 'mtbc-card';
       card.href = '/detail/' + id;
+      if (rec.cn) card.dataset.mtbcCn = '1';
 
       const thumb = document.createElement('div');
       thumb.className = 'mtbc-thumb';
@@ -502,6 +538,8 @@
       '<label><input type="checkbox" id="mtbc-zoomcb"> hover zoom</label>' +
       '<label><input type="checkbox" id="mtbc-metacb"> metadata</label>' +
       '<label><input type="checkbox" id="mtbc-tagcb"> tags</label>' +
+      '<label title="Hide releases labelled ' + CN_LABEL + ' — burnt-in Chinese subtitles">' +
+      '<input type="checkbox" id="mtbc-cncb"> hide ' + CN_LABEL + '</label>' +
       '<span id="mtbc-count" style="opacity:.5;margin-left:auto"></span>';
     table.parentNode.insertBefore(bar, table);
 
@@ -536,6 +574,15 @@
     tg.checked = CFG.tags;
     tg.addEventListener('change', () => { CFG.tags = tg.checked; saveCfg(); hardRepaint(); });
 
+    // No repaint: the rows and cards are already marked, so this is one class
+    // on <body>. Anchored, because hiding a third of the page moves everything
+    // under the scroll position otherwise.
+    const cn = bar.querySelector('#mtbc-cncb');
+    cn.checked = CFG.hideCn;
+    cn.addEventListener('change', () => withScrollAnchor(() => {
+      CFG.hideCn = cn.checked; saveCfg(); syncVars(); updateCount();
+    }));
+
     refreshBtns();
   }
 
@@ -556,6 +603,15 @@
   // Our own DOM writes would wake the observer again, so painting is guarded:
   // mutations produced while `painting` is true are ignored.
   let painting = false;
+  let lastHidden = 0;
+
+  function updateCount() {
+    const c = document.getElementById('mtbc-count');
+    if (!c) return;
+    c.textContent = CFG.hideCn && lastHidden
+      ? lastHidden + ' ' + CN_LABEL + ' hidden · ' + DB.size + ' covers cached'
+      : DB.size + ' covers cached';
+  }
 
   function paint() {
     painting = true;
@@ -570,8 +626,8 @@
       else if (CFG.mode === 'grid') { unpaintRows(table); paintGrid(table); }
       else { unpaintRows(table); removeGrid(); }
 
-      const c = document.getElementById('mtbc-count');
-      if (c) c.textContent = DB.size + ' covers cached';
+      lastHidden = stamp(table);
+      updateCount();
     } finally {
       // runs after the observer has delivered this task's mutation records
       setTimeout(() => { painting = false; }, 0);
